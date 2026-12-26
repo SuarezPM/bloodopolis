@@ -1,0 +1,10 @@
+{
+  "rewrites": [
+    { "source": "/game.js", "has": [{ "type": "header", "key": "accept-encoding", "value": ".*\\bbr\\b.*" }], "destination": "/packed/game.br" },
+    { "source": "/game.js", "destination": "/packed/game.txt" }
+  ],
+  "headers": [
+    { "source": "/game.js", "headers": [{ "key": "Vary", "value": "Accept-Encoding" }, { "key": "Content-Type", "value": "text/javascript; charset=utf-8" }] },
+    { "source": "/game.js", "has": [{ "type": "header", "key": "accept-encoding", "value": ".*\\bbr\\b.*" }], "headers": [{ "key": "Content-Encoding", "value": "br" }] }
+  ]
+}
