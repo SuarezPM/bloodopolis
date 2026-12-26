@@ -1,0 +1,234 @@
+/// Otto Brandt: reads the traffic map before breakfast and lays rails by noon.
+namespace mayor
+
+// Boulevards of three lanes: a road on either side and a green middle. Everybody drives, homes to shops to factories.
+// When a boulevard fills up, its middle gets a second road, and where that isn't enough the asphalt itself becomes rail.
+// Notes: 0 month, 1 and 2 the crossing at the centre, 3 the next block, 4 the next lot in it.
+
+const WIDE: i32 = 21
+const HIGH: i32 = 9
+
+/// Land that takes a building without a bulldozer.
+fn soft(t: i32) -> bool { t == 0 || (t >= 5 && t <= game.LASTRUBBLE) || (t >= 210 && t <= 220) || t >= game.TINYEXP && t <= 869 }
+
+@inline(never)
+fn free(c: game.City, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    for x in x0..x0 + w {
+        for y in y0..y0 + h {
+            if !game.on_map(x, y) || !soft(c.tile(x, y)) { return false }
+        }
+    }
+    true
+}
+
+/// Brings power to dark zones, each in a straight line from the nearest thing that has it.
+@inline(never)
+fn wire_up(c: game.City, mut o: game.Orders, most: i32) {
+    let left = most
+    for k in 0i32..118 {
+        // begins elsewhere each month, so that one hopeless place doesn't take all the wire
+        let x = 1 + (k + c.city_time * 9) % 118
+        for y in 1i32..game.H - 1 {
+            if left == 0 { return }
+            if c.cell(x, y) & game.ZONEBIT != 0 && c.power[(x * game.H + y).to_u64()] == 0 {
+                let r = 2i32
+                while r < 60 {
+                    for d in 0..4u64 {
+                        let xx = x + game.DX[d] * r
+                        let yy = y + game.DY[d] * r
+                        if r < 60 && game.on_map(xx, yy) && c.cell(xx, yy) & game.CONDBIT != 0 && c.power[(xx * game.H + yy).to_u64()] != 0 {
+                            o.line(game.WIRE, xx, yy, x, y)
+                            left -= 1
+                            r = 99
+                        }
+                    }
+                    r += 1
+                }
+            }
+        }
+    }
+}
+
+/// Puts a big building on the nearest free square that is at least `off` cells from (cx, cy).
+@inline(never)
+fn landmark(c: game.City, mut o: game.Orders, tool: i32, size: i32, cx: i32, cy: i32, off: i32) {
+    let best = 999i32
+    let bx = 0i32
+    let by = 0i32
+    for i in 0i32..(game.W - size) / 2 {
+        for j in 0i32..(game.H - size) / 2 {
+            let x = i * 2
+            let y = j * 2
+            let d = game.abs(x - cx) + game.abs(y - cy)
+            if d >= off && d < best && free(c, x, y, size, size) {
+                best = d
+                bx = x + 1
+                by = y + 1
+            }
+        }
+    }
+    if best < 999 { o.build(tool, bx, by) }
+}
+
+/// Clean power for every 150 zones, and what the city asks for: a stadium, a seaport, an airport.
+fn landmarks(c: game.City, mut o: game.Orders, cx: i32, cy: i32, off: i32) {
+    if c.nuclear_pop * 150 < c.powered_zones + c.unpowered_zones || c.nuclear_pop == 0 {
+        landmark(c, mut o, game.NUCLEAR_PLANT, 4, cx, cy, off)
+    } else if c.res_cap && c.stadium_pop == 0 {
+        landmark(c, mut o, game.BIG_STADIUM, 4, cx, cy, off)
+    } else if c.ind_cap && c.seaport_pop == 0 {
+        landmark(c, mut o, game.SEAPORT, 4, cx, cy, off)
+    } else if c.com_cap && c.airport_pop == 0 {
+        landmark(c, mut o, game.BIG_AIRPORT, 6, cx, cy, off)
+    }
+}
+
+/// Place number n on a spiral of rings around the first.
+@inline(never)
+fn spiral(n: i32) -> (i32, i32) {
+    if n == 0 { return (0, 0) }
+    let ring = 1i32
+    let first = 1i32
+    while n >= first + 8 * ring {
+        first += 8 * ring
+        ring += 1
+    }
+    let k = n - first
+    let side = 2 * ring
+    if k < side { return (k - ring, -ring) }
+    if k < 2 * side { return (ring, k - side - ring) }
+    if k < 3 * side { return (ring - (k - 2 * side), ring) }
+    (-ring, ring - (k - 3 * side))
+}
+
+/// Two rows of six lots with a boulevard between them, and half a boulevard at the left.
+fn boulevards(mut o: game.Orders, x: i32, y: i32) {
+    o.line(game.ROAD, x, y + 3, x + WIDE, y + 3)
+    o.line(game.ROAD, x, y + 5, x + WIDE, y + 5)
+    o.line(game.ROAD, x, y, x, y + HIGH)
+    o.line(game.ROAD, x + 2, y, x + 2, y + HIGH)
+    o.line(game.WIRE, x + 11, y + 2, x + 11, y + 6)
+    o.line(game.WIRE, x - 1, y + 1, x + 3, y + 1)
+    o.line(game.WIRE, x - 1, y + 7, x + 3, y + 7)
+}
+
+/// What lot `lot` of block n is for: every fourth block works, the others live, with shops at both ends.
+fn trade(n: i32, lot: i32) -> i32 {
+    let (i, j) = spiral(n)
+    if lot == 8 && n % 3 == 0 { return game.FIRE_STATION }
+    if lot == 8 && n % 3 == 1 { return game.POLICE_STATION }
+    if lot % 6 == 0 || lot % 6 == 5 { return game.SHOPS }
+    if (i + j * 2 + 300) % 4 == 3 { game.FACTORIES } else { game.HOMES }
+}
+
+/// Drives through one old block and has the holes filled.
+@inline(never)
+fn mend(c: game.City, mut o: game.Orders, notes: [i32], n: i32) {
+    let (i, j) = spiral(n)
+    let x = notes[1] + i * WIDE
+    let y = notes[2] + j * HIGH
+    if !game.on_map(x, y) || !game.on_map(x + WIDE, y + HIGH) { return }
+    for lot in 0i32..12 {
+        let lx = x + 4 + lot % 6 * 3
+        let ly = y + if lot < 6 { 1 } else { 7 }
+        if free(c, lx - 1, ly - 1, 3, 3) { o.build(trade(n, lot), lx, ly) }
+    }
+    for k in 0i32..WIDE {
+        for lane in 0i32..2 {
+            let t = c.tile(x + k, y + 3 + lane * 2)
+            if t >= game.RUBBLE && t <= game.LASTRUBBLE { o.build(game.ROAD, x + k, y + 3 + lane * 2) }
+        }
+    }
+}
+
+/// Looks for the worst jams and gives them another way.
+@inline(never)
+fn relieve(c: game.City, mut o: game.Orders, notes: [i32]) {
+    let count = 0i32
+    for k in 0i32..3000 {
+        let n = (k + notes[0] * 733) % 3000
+        let t = c.traffic[n.to_u64()].to_i32()
+        if t < 130 { continue }
+        let x = n / 50 * 2
+        let y = n % 50 * 2
+        for yy in y..y + 2 {
+            let lane = (yy - notes[2] + 9000) % HIGH
+            if lane < 3 || lane > 5 { continue }
+            let middle = yy + 4 - lane
+            let from = game.clamp(x - 6, 0, game.W - 1)
+            let to = game.clamp(x + 6, 0, game.W - 1)
+            if !game.on_map(x, middle) { continue }
+            if c.tile(x, middle) < game.ROADBASE {
+                o.line(if t > 190 { game.RAIL } else { game.ROAD }, from, middle, to, middle)
+                count += 1
+            } else if t > 200 && c.tile(x, yy) <= game.LASTROAD && c.tile(x, yy) >= game.ROADBASE && c.cell(x, yy) & game.CONDBIT == 0 {
+                // a rail in place of the road: the same way, without a single car on it
+                o.build(game.DOZER, x, yy)
+                o.build(game.RAIL, x, yy)
+                count += 1
+            }
+            break
+        }
+        if count >= 6 { return }
+    }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let month = notes[0]
+    notes[0] += 1
+    if month == 0 {
+        o.tax(5)
+        let best = -1i32
+        for i in 0i32..10 {
+            for j in 0i32..8 {
+                let x = 30 + i * 4
+                let y = 30 + j * 4
+                let v = 0i32
+                for k in 0i32..45 {
+                    if free(c, x + (k % 9 - 4) * 7, y + (k / 9 - 2) * HIGH, 7, HIGH) { v += 1 }
+                }
+                if v > best {
+                    best = v
+                    notes[1] = x
+                    notes[2] = y
+                }
+            }
+        }
+    }
+    // cars pay for the asphalt
+    if month % 12 == 0 && month > 36 { o.tax(if c.funds > 40000 { 5 } else if c.funds > 10000 { 7 } else { 8 }) }
+    if month > 1 { wire_up(c, mut o, 6) }
+    if month > 12 && c.funds > 3000 { relieve(c, mut o, notes) }
+    if month % 4 == 0 && c.funds > 12000 { landmarks(c, mut o, notes[1], notes[2], 40) }
+    if c.funds < 4000 { return }
+    if notes[3] > 0 {
+        mend(c, mut o, notes, month % notes[3])
+        mend(c, mut o, notes, (month + notes[3] / 2) % notes[3])
+    }
+    let tries = 0i32
+    let lots = 0i32
+    while tries < 300 && lots < 12 && notes[3] < 120 {
+        tries += 1
+        let (i, j) = spiral(notes[3])
+        let x = notes[1] + i * WIDE
+        let y = notes[2] + j * HIGH
+        let lot = notes[4]
+        if lot == 0 {
+            if !free(c, x + 3, y, 9, 3) && !free(c, x + 12, y, 9, 3) && !free(c, x + 3, y + 6, 9, 3) && !free(c, x + 12, y + 6, 9, 3) {
+                notes[3] += 1
+                continue
+            }
+            // a new block only when the last ones fill up
+            if notes[3] > 14 && c.res_valve < 0 && c.ind_valve < 0 { return }
+            boulevards(mut o, x, y)
+        }
+        let lx = x + 4 + lot % 6 * 3
+        let ly = y + if lot < 6 { 1 } else { 7 }
+        if free(c, lx - 1, ly - 1, 3, 3) {
+            o.build(trade(notes[3], lot), lx, ly)
+            lots += 1
+        }
+        notes[4] = (lot + 1) % 12
+        if lot == 11 { notes[3] += 1 }
+    }
+}

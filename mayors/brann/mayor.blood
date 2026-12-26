@@ -1,0 +1,218 @@
+/// Brann Ashdown: a firehouse in every ward, bare earth between, cash in the vault.
+namespace mayor
+
+// Wards of 13 by 13 cells around a crossing, with two cells of bare earth on all sides that no fire can jump. Each has its own
+// firehouse, wires lead across by two ways, and two power plants stand far from each other. Whatever is lost is built again the next month,
+// from a reserve that is never touched for growth.
+// Notes: 0 month, 1 and 2 the first ward, 3 next place on the spiral, 4 the ward on inspection, 10.. wards built.
+
+const WARD: i32 = 15
+const RESERVE: i32 = 25000
+const LOT_X: [i32; 12] = [4, 4, 1, 8, 8, 11, 4, 4, 1, 8, 8, 11]
+const LOT_Y: [i32; 12] = [4, 1, 4, 4, 1, 4, 8, 11, 8, 8, 11, 8]
+
+/// Land that takes a building without a bulldozer.
+fn soft(t: i32) -> bool { t == 0 || (t >= 5 && t <= game.LASTRUBBLE) || (t >= 210 && t <= 220) || t >= game.TINYEXP && t <= 869 }
+
+@inline(never)
+fn free(c: game.City, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    for x in x0..x0 + w {
+        for y in y0..y0 + h {
+            if !game.on_map(x, y) || !soft(c.tile(x, y)) { return false }
+        }
+    }
+    true
+}
+
+/// Brings power to dark zones, each in a straight line from the nearest thing that has it.
+@inline(never)
+fn wire_up(c: game.City, mut o: game.Orders, most: i32) {
+    let left = most
+    for k in 0i32..118 {
+        // begins elsewhere each month, so that one hopeless place doesn't take all the wire
+        let x = 1 + (k + c.city_time * 9) % 118
+        for y in 1i32..game.H - 1 {
+            if left == 0 { return }
+            if c.cell(x, y) & game.ZONEBIT != 0 && c.power[(x * game.H + y).to_u64()] == 0 {
+                let r = 2i32
+                while r < 60 {
+                    for d in 0..4u64 {
+                        let xx = x + game.DX[d] * r
+                        let yy = y + game.DY[d] * r
+                        if r < 60 && game.on_map(xx, yy) && c.cell(xx, yy) & game.CONDBIT != 0 && c.power[(xx * game.H + yy).to_u64()] != 0 {
+                            o.line(game.WIRE, xx, yy, x, y)
+                            left -= 1
+                            r = 99
+                        }
+                    }
+                    r += 1
+                }
+            }
+        }
+    }
+}
+
+/// Puts a big building on the nearest free square that is at least `off` cells from (cx, cy).
+@inline(never)
+fn landmark(c: game.City, mut o: game.Orders, tool: i32, size: i32, cx: i32, cy: i32, off: i32) {
+    let best = 999i32
+    let bx = 0i32
+    let by = 0i32
+    for i in 0i32..(game.W - size) / 2 {
+        for j in 0i32..(game.H - size) / 2 {
+            let x = i * 2
+            let y = j * 2
+            let d = game.abs(x - cx) + game.abs(y - cy)
+            if d >= off && d < best && free(c, x, y, size, size) {
+                best = d
+                bx = x + 1
+                by = y + 1
+            }
+        }
+    }
+    if best < 999 { o.build(tool, bx, by) }
+}
+
+/// Clean power for every 150 zones, and what the city asks for: a stadium, a seaport, an airport.
+fn landmarks(c: game.City, mut o: game.Orders, cx: i32, cy: i32, off: i32) {
+    if c.nuclear_pop * 150 < c.powered_zones + c.unpowered_zones || c.nuclear_pop == 0 {
+        landmark(c, mut o, game.NUCLEAR_PLANT, 4, cx, cy, off)
+    } else if c.res_cap && c.stadium_pop == 0 {
+        landmark(c, mut o, game.BIG_STADIUM, 4, cx, cy, off)
+    } else if c.ind_cap && c.seaport_pop == 0 {
+        landmark(c, mut o, game.SEAPORT, 4, cx, cy, off)
+    } else if c.com_cap && c.airport_pop == 0 {
+        landmark(c, mut o, game.BIG_AIRPORT, 6, cx, cy, off)
+    }
+}
+
+/// Place number n on a spiral of rings around the first.
+@inline(never)
+fn spiral(n: i32) -> (i32, i32) {
+    if n == 0 { return (0, 0) }
+    let ring = 1i32
+    let first = 1i32
+    while n >= first + 8 * ring {
+        first += 8 * ring
+        ring += 1
+    }
+    let k = n - first
+    let side = 2 * ring
+    if k < side { return (k - ring, -ring) }
+    if k < 2 * side { return (ring, k - side - ring) }
+    if k < 3 * side { return (ring - (k - 2 * side), ring) }
+    (-ring, ring - (k - 3 * side))
+}
+
+/// Remembers which places of the spiral were built on, one bit each from notes[10] on.
+fn mark(mut notes: [i32], n: i32) { notes[(10 + n / 30).to_u64()] |= 1i32 << (n % 30) }
+
+fn marked(notes: [i32], n: i32) -> bool { notes[(10 + n / 30).to_u64()] >> (n % 30) & 1 == 1 }
+
+/// Orders a whole ward. What stands already costs nothing, so the same order repairs one.
+@inline(never)
+fn ward(c: game.City, mut o: game.Orders, n: i32, x: i32, y: i32, first: bool) {
+    if first {
+        // no tree may stand in a fire lane
+        for k in 13i32..15 {
+            o.line(game.DOZER, x + k, y, x + k, y + 14)
+            o.line(game.DOZER, x, y + k, x + 14, y + k)
+        }
+    }
+    let hurt = first
+    for i in 0..12u64 {
+        let lx = x + LOT_X[i]
+        let ly = y + LOT_Y[i]
+        if !free(c, lx - 1, ly - 1, 3, 3) { continue }
+        hurt = true
+        let tool = if i == 0 { game.FIRE_STATION } else if i == 9 && n % 2 == 0 { game.POLICE_STATION } else if n % 4 == 2 {
+            game.FACTORIES } else if i % 3 == 0 || i == 7 { game.SHOPS } else { game.HOMES }
+        o.build(tool, lx, ly)
+    }
+    if !hurt && n % 5 != c.city_time / 4 % 5 { return }
+    o.line(game.ROAD, x + 6, y, x + 6, y + 14)
+    o.line(game.ROAD, x, y + 6, x + 14, y + 6)
+    o.build(game.WIRE, x + 6, y + 1)
+    o.build(game.WIRE, x + 6, y + 11)
+    o.build(game.WIRE, x + 1, y + 6)
+    o.build(game.WIRE, x + 11, y + 6)
+    o.line(game.WIRE, x + 13, y + 4, x + 14, y + 4)
+    o.line(game.WIRE, x + 4, y + 13, x + 4, y + 14)
+}
+
+/// Clears trees, parks and wires around every flame.
+@inline(never)
+fn fight(c: game.City, mut o: game.Orders) {
+    let count = 0i32
+    for x in 1i32..game.W - 1 {
+        for y in 1i32..game.H - 1 {
+            let t = c.tile(x, y)
+            if t < game.FIREBASE || t > game.LASTFIRE { continue }
+            for d in 0..4u64 {
+                let xx = x + game.DX[d]
+                let yy = y + game.DY[d]
+                let fuel = c.tile(xx, yy)
+                if (fuel >= game.TREEBASE && fuel <= game.WOODS5) || (fuel >= game.LHPOWER && fuel <= game.LVPOWER10) {
+                    o.build(game.DOZER, xx, yy)
+                    count += 1
+                    if count > 30 { return }
+                }
+            }
+        }
+    }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let month = notes[0]
+    notes[0] += 1
+    if month == 0 {
+        o.tax(5)
+        for what in 0i32..3 { o.fund(what, 100) }
+        let best = -1i32
+        for i in 0i32..8 {
+            for j in 0i32..6 {
+                let x = 34 + i * 4
+                let y = 30 + j * 4
+                let v = 0i32
+                for k in 0i32..49 {
+                    if free(c, x + (k % 7 - 3) * 7, y + (k / 7 - 3) * 7, 6, 6) { v += 1 }
+                }
+                if v > best {
+                    best = v
+                    notes[1] = x
+                    notes[2] = y
+                }
+            }
+        }
+    }
+    if c.fire_pop > 0 { fight(c, mut o) }
+    if month > 1 { wire_up(c, mut o, 6) }
+    // two plants, and never both in one place
+    if month % 4 == 0 && c.funds > 9000 {
+        if c.nuclear_pop == 1 { landmark(c, mut o, game.NUCLEAR_PLANT, 4, 119 - notes[1], 99 - notes[2], 10) } else { landmarks(c, mut o, notes[1] + 6, notes[2] + 6, 44) }
+    }
+    if notes[3] > 0 && c.funds > 2000 {
+        let calls = 0i32
+        for _ in 0i32..30 {
+            notes[4] = (notes[4] + 1) % notes[3]
+            if marked(notes, notes[4]) && calls < 3 {
+                calls += 1
+                let (i, j) = spiral(notes[4])
+                ward(c, mut o, notes[4], notes[1] + i * WARD, notes[2] + j * WARD, false)
+            }
+        }
+    }
+    let tries = 0i32
+    while c.funds > RESERVE && (c.res_valve > 0 || month < 12) && c.fire_pop == 0 && o.count < 24 && tries < 20 && notes[3] < 120 {
+        tries += 1
+        let n = notes[3]
+        let (i, j) = spiral(n)
+        let x = notes[1] + i * WARD
+        let y = notes[2] + j * WARD
+        notes[3] += 1
+        // at least the firehouse and its street must fit
+        if !game.on_map(x, y) || !game.on_map(x + 14, y + 14) || !free(c, x + 3, y + 3, 7, 7) { continue }
+        ward(c, mut o, n, x, y, true)
+        mark(mut notes, n)
+    }
+}

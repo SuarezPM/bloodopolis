@@ -1,0 +1,212 @@
+/// Vico Santangelo: his streets draw a heart with an arrow; people are the paint.
+namespace mayor
+
+// Three hearts, one in the other, and an arrow through all of them. Zones settle along the lines wherever they find room, shops in
+// the innermost heart, homes in the others, workshops outside. What stays empty becomes lawn.
+// Notes: 0 month, 1 and 2 the middle of the picture, 3 its size in percent.
+
+const PX: [i32; 9] = [0, 8, 22, 38, 47, 46, 34, 16, 0]
+const PY: [i32; 9] = [-24, -38, -44, -40, -26, -8, 14, 34, 46]
+
+/// Land that takes a building without a bulldozer.
+fn soft(t: i32) -> bool { t == 0 || (t >= 5 && t <= game.LASTRUBBLE) || (t >= 210 && t <= 220) || t >= game.TINYEXP && t <= 869 }
+
+@inline(never)
+fn free(c: game.City, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    for x in x0..x0 + w {
+        for y in y0..y0 + h {
+            if !game.on_map(x, y) || !soft(c.tile(x, y)) { return false }
+        }
+    }
+    true
+}
+
+/// Brings power to dark zones, each in a straight line from the nearest thing that has it.
+@inline(never)
+fn wire_up(c: game.City, mut o: game.Orders, most: i32) {
+    let left = most
+    for k in 0i32..118 {
+        // begins elsewhere each month, so that one hopeless place doesn't take all the wire
+        let x = 1 + (k + c.city_time * 9) % 118
+        for y in 1i32..game.H - 1 {
+            if left == 0 { return }
+            if c.cell(x, y) & game.ZONEBIT != 0 && c.power[(x * game.H + y).to_u64()] == 0 {
+                let r = 2i32
+                while r < 60 {
+                    for d in 0..4u64 {
+                        let xx = x + game.DX[d] * r
+                        let yy = y + game.DY[d] * r
+                        if r < 60 && game.on_map(xx, yy) && c.cell(xx, yy) & game.CONDBIT != 0 && c.power[(xx * game.H + yy).to_u64()] != 0 {
+                            o.line(game.WIRE, xx, yy, x, y)
+                            left -= 1
+                            r = 99
+                        }
+                    }
+                    r += 1
+                }
+            }
+        }
+    }
+}
+
+/// Puts a big building on the nearest free square that is at least `off` cells from (cx, cy).
+@inline(never)
+fn landmark(c: game.City, mut o: game.Orders, tool: i32, size: i32, cx: i32, cy: i32, off: i32) {
+    let best = 999i32
+    let bx = 0i32
+    let by = 0i32
+    for i in 0i32..(game.W - size) / 2 {
+        for j in 0i32..(game.H - size) / 2 {
+            let x = i * 2
+            let y = j * 2
+            let d = game.abs(x - cx) + game.abs(y - cy)
+            if d >= off && d < best && free(c, x, y, size, size) {
+                best = d
+                bx = x + 1
+                by = y + 1
+            }
+        }
+    }
+    if best < 999 { o.build(tool, bx, by) }
+}
+
+/// Clean power for every 150 zones, and what the city asks for: a stadium, a seaport, an airport.
+fn landmarks(c: game.City, mut o: game.Orders, cx: i32, cy: i32, off: i32) {
+    if c.nuclear_pop * 150 < c.powered_zones + c.unpowered_zones || c.nuclear_pop == 0 {
+        landmark(c, mut o, game.NUCLEAR_PLANT, 4, cx, cy, off)
+    } else if c.res_cap && c.stadium_pop == 0 {
+        landmark(c, mut o, game.BIG_STADIUM, 4, cx, cy, off)
+    } else if c.ind_cap && c.seaport_pop == 0 {
+        landmark(c, mut o, game.SEAPORT, 4, cx, cy, off)
+    } else if c.com_cap && c.airport_pop == 0 {
+        landmark(c, mut o, game.BIG_AIRPORT, 6, cx, cy, off)
+    }
+}
+
+/// Half of the heart's width at the height dy.
+fn half(dy: i32) -> i32 {
+    if dy < -44 || dy > 46 { return -1 }
+    for i in 2..8u64 {
+        if dy <= PY[i + 1] { return PX[i] + (PX[i + 1] - PX[i]) * (dy - PY[i]) / (PY[i + 1] - PY[i]) }
+    }
+    0
+}
+
+fn inside(notes: [i32], size: i32, x: i32, y: i32) -> bool { game.abs(x - notes[1]) * 100 <= half((y - notes[2]) * 100 / size) * size }
+
+fn heart(mut o: game.Orders, notes: [i32], size: i32) {
+    for i in 0..8u64 {
+        for side in 0i32..2 {
+            let s: i32 = if side == 0 { size } else { -size }
+            o.line(game.ROAD, notes[1] + PX[i] * s / 100, notes[2] + PY[i] * size / 100, notes[1] + PX[i + 1] * s / 100, notes[2] + PY[i + 1] * size / 100)
+        }
+    }
+}
+
+/// How well a zone would stand here: streets beside it, neighbours that share their power. 0 is no place at all.
+fn worth(c: game.City, x: i32, y: i32) -> i32 {
+    if !free(c, x - 1, y - 1, 3, 3) { return 0 }
+    let road = 0i32
+    let other = 0i32
+    for k in -1i32..2 {
+        for d in 0..4u64 {
+            let xx = x + game.DX[d] * 2 + game.DY[d] * k
+            let yy = y + game.DY[d] * 2 + game.DX[d] * k
+            if game.on_map(xx, yy) {
+                let t = c.tile(xx, yy)
+                if t >= game.ROADBASE && t <= game.LASTROAD { road += 1 } else if t > game.LASTRAIL { other += 2 }
+            }
+        }
+    }
+    if road == 0 { 0 } else { road + other }
+}
+
+/// The best place in each strip of the picture gets a zone.
+@inline(never)
+fn paint(c: game.City, mut o: game.Orders, notes: [i32]) {
+    let old = -9i32
+    for band in 0i32..10 {
+        let best = 0i32
+        let bx = 0i32
+        let by = 0i32
+        for y in band * 10..band * 10 + 10 {
+            for x in 1i32..game.W - 1 {
+                // lots are looked for on both sides of every street
+                let t = c.tile(x, y)
+                if t < game.ROADBASE || t > game.LASTROAD { continue }
+                for d in 0..4u64 {
+                    let k = notes[0] % 3 - 1
+                    let xx = x + game.DX[d] * 2 + game.DY[d] * k
+                    let yy = y + game.DY[d] * 2 + game.DX[d] * k
+                    if yy <= old + 2 { continue }
+                    let v = worth(c, xx, yy)
+                    if v > best {
+                        best = v
+                        bx = xx
+                        by = yy
+                    }
+                }
+            }
+        }
+        if best > 0 {
+            old = by
+            let n = bx * 7 + by * 13
+            let tool = if n % 29 == 0 { game.FIRE_STATION } else if n % 31 == 0 { game.POLICE_STATION } else if inside(notes, notes[3] * 40 / 100, bx, by) {
+                game.SHOPS } else if inside(notes, notes[3] + 2, bx, by) { if n % 4 == 0 { game.SHOPS } else { game.HOMES } } else { game.FACTORIES }
+            o.build(tool, bx, by)
+        }
+    }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let month = notes[0]
+    notes[0] += 1
+    if month == 0 {
+        o.tax(4)
+        // the canvas: big, and as dry as can be had
+        let best = -1i32
+        for s in 0i32..3 {
+            let size = 100 - s * 15
+            for i in 0i32..5 {
+                for j in 0i32..3 {
+                    let cx = 60 + (i - 2) * (6 + s * 6)
+                    let cy = 49 + (j - 1) * (2 + s * 8)
+                    let v = 0i32
+                    notes[1] = cx
+                    notes[2] = cy
+                    for x in 0i32..30 {
+                        for y in 0i32..25 {
+                            if inside(notes, size, x * 4, y * 4) {
+                                let t = c.tile(x * 4, y * 4)
+                                v += if t == 0 || t > 20 { 1 } else { -1 }
+                            }
+                        }
+                    }
+                    if v > best {
+                        best = v
+                        notes[3] = size
+                        notes[4] = cx
+                        notes[5] = cy
+                    }
+                }
+            }
+        }
+        notes[1] = notes[4]
+        notes[2] = notes[5]
+    }
+    let (x, y, size) = (notes[1], notes[2], notes[3])
+    if month == 0 || month % 24 == 23 {
+        heart(mut o, notes, size)
+        heart(mut o, notes, size * 68 / 100)
+        heart(mut o, notes, size * 36 / 100)
+        let far = game.min(game.min(x, 119 - x), 56 * size / 100)
+        o.line(game.ROAD, x - far, y + far / 3, x + far, y - far / 3)
+        o.line(game.ROAD, x + far, y - far / 3, x + far - 7, y - far / 3)
+        o.line(game.ROAD, x + far, y - far / 3, x + far, y - far / 3 + 7)
+        return
+    }
+    if month > 2 { wire_up(c, mut o, 12) }
+    if month % 3 == 1 && c.funds > 9000 { landmarks(c, mut o, x, y, 40) }
+    if c.funds > 5000 { paint(c, mut o, notes) }
+    if month > 200 && c.funds > 20000 { o.line(game.PARK, 0, month % 100, 119, month % 100) }
+}

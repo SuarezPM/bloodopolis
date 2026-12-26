@@ -1,0 +1,241 @@
+/// Ziggy Marlowe: rolls dice for every street, waters what grows, burns the rest.
+namespace mayor
+
+// Streets sprout from streets in a random direction. Along them zones settle, of a kind that the dice choose; but the dice are loaded:
+// a kind that thrives gets heavier, one that stays empty gets lighter, and empty lots are razed for another throw.
+// Notes: 0 month, 1 and 2 where it began, 9 the dice, 10 to 12 the weights of homes, shops and factories.
+
+/// Land that takes a building without a bulldozer.
+fn soft(t: i32) -> bool { t == 0 || (t >= 5 && t <= game.LASTRUBBLE) || (t >= 210 && t <= 220) || t >= game.TINYEXP && t <= 869 }
+
+@inline(never)
+fn free(c: game.City, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    for x in x0..x0 + w {
+        for y in y0..y0 + h {
+            if !game.on_map(x, y) || !soft(c.tile(x, y)) { return false }
+        }
+    }
+    true
+}
+
+/// Brings power to dark zones, each in a straight line from the nearest thing that has it.
+@inline(never)
+fn wire_up(c: game.City, mut o: game.Orders, most: i32) {
+    let left = most
+    for k in 0i32..118 {
+        // begins elsewhere each month, so that one hopeless place doesn't take all the wire
+        let x = 1 + (k + c.city_time * 9) % 118
+        for y in 1i32..game.H - 1 {
+            if left == 0 { return }
+            if c.cell(x, y) & game.ZONEBIT != 0 && c.power[(x * game.H + y).to_u64()] == 0 {
+                let r = 2i32
+                while r < 60 {
+                    for d in 0..4u64 {
+                        let xx = x + game.DX[d] * r
+                        let yy = y + game.DY[d] * r
+                        if r < 60 && game.on_map(xx, yy) && c.cell(xx, yy) & game.CONDBIT != 0 && c.power[(xx * game.H + yy).to_u64()] != 0 {
+                            o.line(game.WIRE, xx, yy, x, y)
+                            left -= 1
+                            r = 99
+                        }
+                    }
+                    r += 1
+                }
+            }
+        }
+    }
+}
+
+/// Puts a big building on the nearest free square that is at least `off` cells from (cx, cy).
+@inline(never)
+fn landmark(c: game.City, mut o: game.Orders, tool: i32, size: i32, cx: i32, cy: i32, off: i32) {
+    let best = 999i32
+    let bx = 0i32
+    let by = 0i32
+    for i in 0i32..(game.W - size) / 2 {
+        for j in 0i32..(game.H - size) / 2 {
+            let x = i * 2
+            let y = j * 2
+            let d = game.abs(x - cx) + game.abs(y - cy)
+            if d >= off && d < best && free(c, x, y, size, size) {
+                best = d
+                bx = x + 1
+                by = y + 1
+            }
+        }
+    }
+    if best < 999 { o.build(tool, bx, by) }
+}
+
+/// Clean power for every 150 zones, and what the city asks for: a stadium, a seaport, an airport.
+fn landmarks(c: game.City, mut o: game.Orders, cx: i32, cy: i32, off: i32) {
+    if c.nuclear_pop * 150 < c.powered_zones + c.unpowered_zones || c.nuclear_pop == 0 {
+        landmark(c, mut o, game.NUCLEAR_PLANT, 4, cx, cy, off)
+    } else if c.res_cap && c.stadium_pop == 0 {
+        landmark(c, mut o, game.BIG_STADIUM, 4, cx, cy, off)
+    } else if c.ind_cap && c.seaport_pop == 0 {
+        landmark(c, mut o, game.SEAPORT, 4, cx, cy, off)
+    } else if c.com_cap && c.airport_pop == 0 {
+        landmark(c, mut o, game.BIG_AIRPORT, 6, cx, cy, off)
+    }
+}
+
+/// 0 to n - 1.
+fn roll(mut notes: [i32], n: i32) -> i32 {
+    notes[9] = (notes[9] * 1101 + 12345) % 65536
+    (notes[9] >> 4) % n
+}
+
+/// How well a zone would stand here: streets beside it, neighbours that share their power. 0 is no place at all.
+fn worth(c: game.City, x: i32, y: i32) -> i32 {
+    if !free(c, x - 1, y - 1, 3, 3) { return 0 }
+    let road = 0i32
+    let other = 0i32
+    for k in -1i32..2 {
+        for d in 0..4u64 {
+            let xx = x + game.DX[d] * 2 + game.DY[d] * k
+            let yy = y + game.DY[d] * 2 + game.DX[d] * k
+            if game.on_map(xx, yy) {
+                let t = c.tile(xx, yy)
+                if t >= game.ROADBASE && t <= game.LASTROAD { road += 1 } else if t > game.LASTRAIL { other += 2 }
+            }
+        }
+    }
+    if road == 0 { 0 } else { road + other }
+}
+
+/// Which kind comes next: weight and demand load the dice.
+fn throw(c: game.City, mut notes: [i32]) -> i32 {
+    let luck = roll(mut notes, 40)
+    if luck == 0 { return game.FIRE_STATION }
+    if luck == 1 { return game.POLICE_STATION }
+    let r = notes[10] * if c.res_valve > 0 { 3 } else { 1 }
+    let s = notes[11] * if c.com_valve > 0 { 3 } else { 1 }
+    let f = notes[12] * if c.ind_valve > 0 { 2 } else { 1 }
+    let k = roll(mut notes, r + s + f)
+    if k < r { game.HOMES } else if k < r + s { game.SHOPS } else { game.FACTORIES }
+}
+
+/// A street of random length from a random place on an old one.
+@inline(never)
+fn sprout(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    for _ in 0i32..1500 {
+        let x = 3 + roll(mut notes, game.W - 6)
+        let y = 3 + roll(mut notes, game.H - 6)
+        let t = c.tile(x, y)
+        if t < game.ROADBASE || t > game.LASTROAD { continue }
+        let d = roll(mut notes, 4).to_u64()
+        let long = 6 + roll(mut notes, 14)
+        let dx = game.DX[d]
+        let dy = game.DY[d]
+        // not beside another street, and not into the water
+        let ok = 0i32
+        for k in 1i32..long + 1 {
+            let xx = x + dx * k
+            let yy = y + dy * k
+            if !free(c, xx - game.abs(dy) * 2, yy - game.abs(dx) * 2, 1 + game.abs(dy) * 4, 1 + game.abs(dx) * 4) { break }
+            ok = k
+        }
+        if ok >= 5 {
+            o.line(game.ROAD, x, y, x + dx * ok, y + dy * ok)
+            return
+        }
+    }
+}
+
+/// Settles the best place in each strip of the map.
+@inline(never)
+fn settle(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let old = -9i32
+    for band in 0i32..10 {
+        let best = 0i32
+        let bx = 0i32
+        let by = 0i32
+        for y in band * 10..band * 10 + 10 {
+            for x in 1i32..game.W - 1 {
+                // lots are looked for on both sides of every street
+                let t = c.tile(x, y)
+                if t < game.ROADBASE || t > game.LASTROAD { continue }
+                for d in 0..4u64 {
+                    let k = notes[0] % 3 - 1
+                    let xx = x + game.DX[d] * 2 + game.DY[d] * k
+                    let yy = y + game.DY[d] * 2 + game.DX[d] * k
+                    if yy <= old + 2 { continue }
+                    let v = worth(c, xx, yy)
+                    if v > best {
+                        best = v
+                        bx = xx
+                        by = yy
+                    }
+                }
+            }
+        }
+        if best > 0 {
+            old = by
+            o.build(throw(c, mut notes), bx, by)
+        }
+    }
+}
+
+/// No house stands on this empty residential zone.
+fn bare(c: game.City, x: i32, y: i32) -> bool {
+    for xx in x - 1..x + 2 {
+        for yy in y - 1..y + 2 {
+            if c.tile(xx, yy) >= game.LHTHR && c.tile(xx, yy) <= game.HHTHR { return false }
+        }
+    }
+    true
+}
+
+/// Looks at random zones: what is full makes its kind heavier, what is empty is razed.
+@inline(never)
+fn judge(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let razed = 0i32
+    for _ in 0i32..500 {
+        let x = 1 + roll(mut notes, game.W - 2)
+        let y = 1 + roll(mut notes, game.H - 2)
+        let v = c.cell(x, y)
+        let t = v & game.LOMASK
+        if v & game.ZONEBIT == 0 || t >= game.PORTBASE || (t >= game.HOSPITAL - 4 && t < game.COMBASE) { continue }
+        let k: u64 = if t < game.COMBASE { 10 } else if t < game.INDBASE { 11 } else { 12 }
+        let empty = (t == game.FREEZ && bare(c, x, y)) || t == game.COMCLR || t == game.INDCLR
+        if !empty {
+            notes[k] = game.min(notes[k] + 1, 60)
+        } else if v & game.PWRBIT != 0 && razed < 2 {
+            notes[k] = game.max(notes[k] - 3, 15)
+            o.build(game.DOZER, x, y)
+            razed += 1
+        }
+    }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let month = notes[0]
+    notes[0] += 1
+    if month == 0 {
+        o.tax(6)
+        // the land itself throws the first dice
+        for i in 0i32..1200 { notes[9] = (notes[9] * 5 + c.tile(i % 120, i * 7 % 100) + 1) % 65536 }
+        for k in 10..13u64 { notes[k] = 30 }
+        for _ in 0i32..3000 {
+            let x = 30 + roll(mut notes, 60)
+            let y = 25 + roll(mut notes, 50)
+            if free(c, x - 8, y - 6, 17, 13) {
+                o.line(game.ROAD, x - 8, y, x + 8, y)
+                o.line(game.ROAD, x, y - 6, x, y + 6)
+                notes[1] = x
+                notes[2] = y
+                break
+            }
+        }
+        return
+    }
+    if month > 2 { wire_up(c, mut o, 10) }
+    if month % 3 == 1 && c.funds > 9000 { landmarks(c, mut o, notes[1], notes[2], if c.nuclear_pop == 0 { 14 } else { 36 }) }
+    if c.funds < 4000 { return }
+    if month > 60 && month % 2 == 0 { judge(c, mut o, mut notes) }
+    // streets first: later the houses stand in their way
+    let streets: i32 = if month < 24 { 5 } else { 2 }
+    for _ in 0i32..streets { sprout(c, mut o, mut notes) }
+    if month > 5 { settle(c, mut o, mut notes) }
+}

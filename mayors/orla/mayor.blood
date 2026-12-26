@@ -1,0 +1,171 @@
+/// Orla Quill: counts heads and nothing else; every free yard of land gets a bed.
+namespace mayor
+
+// The whole map is one machine: rows of zones with a strip between each pair, shops in the core, homes around them,
+// factories outside. A zone wants a road at its door, not one that leads anywhere: so the strips are gardens with a doorstep
+// of two cells for every four zones, and there is no traffic at all. Taxes fall in one month a year.
+// Notes: 0 month, 1 and 2 the middle of the land, 3 how far the city reaches, 4 and 5 how far shops and homes go,
+// 10.. places of the big buildings.
+
+const LOTS: i32 = 1120
+const BIGS: i32 = 9
+const BIG: [i32; 9] = [14, 14, 14, 10, 12, 15, 14, 14, 14]
+
+fn lot_x(i: i32) -> i32 { i % 40 * 3 + 1 }
+
+fn lot_y(i: i32) -> i32 { i / 80 * 7 + if i / 40 % 2 == 0 { 2 } else { 6 } }
+
+/// Land that takes a building without a bulldozer.
+fn soft(t: i32) -> bool { t == 0 || (t >= 5 && t <= game.LASTRUBBLE) || (t >= 210 && t <= 220) || t >= game.TINYEXP && t <= 869 }
+
+@inline(never)
+fn free(c: game.City, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    for x in x0..x0 + w {
+        for y in y0..y0 + h {
+            if !game.on_map(x, y) || !soft(c.tile(x, y)) { return false }
+        }
+    }
+    true
+}
+
+fn far(notes: [i32], x: i32, y: i32) -> i32 { game.abs(x - notes[1]) + game.abs(y - notes[2]) }
+
+/// Shops in the core, homes around, factories where nobody wants to live; a station here and there.
+fn kind(notes: [i32], i: i32) -> i32 {
+    let d = far(notes, lot_x(i), lot_y(i))
+    let row = i / 40
+    if row % 6 == 2 && i % 40 % 7 == 3 { return 3 }
+    if row % 6 == 5 && i % 40 % 7 == 0 && d < notes[5] + 6 { return 4 }
+    if d < notes[4] { 1 } else if d < notes[5] { 0 } else { 2 }
+}
+
+/// Whether a lot lies on a place kept for a big building (6 by 6 cells).
+fn kept(notes: [i32], x: i32, y: i32) -> bool {
+    for k in 0i32..BIGS {
+        let p = notes[(10 + k).to_u64()]
+        if p > 0 {
+            let bx = p / 100
+            let by = p % 100
+            if x >= bx - 1 && x < bx + 6 && y >= by - 1 && y < by + 6 { return true }
+        }
+    }
+    false
+}
+
+@inline(never)
+fn survey(c: game.City, mut notes: [i32]) {
+    let sx = 0i32
+    let sy = 0i32
+    let n = 1i32
+    for i in 0i32..LOTS {
+        if free(c, lot_x(i) - 1, lot_y(i) - 1, 3, 3) {
+            sx += lot_x(i)
+            sy += lot_y(i)
+            n += 1
+        }
+    }
+    notes[1] = sx / n
+    notes[2] = sy / n
+    // a seventh of the lots for shops, more than half for homes, but not where land is worth nothing
+    let r = 4i32
+    while r < 56 {
+        let inside = 0i32
+        for i in 0i32..LOTS {
+            if far(notes, lot_x(i), lot_y(i)) < r && free(c, lot_x(i) - 1, lot_y(i) - 1, 3, 3) { inside += 1 }
+        }
+        if inside < n * 10 / 100 { notes[4] = r }
+        if inside < n * 60 / 100 { notes[5] = r }
+        r += 2
+    }
+    // big buildings stand among the factories, as near as they may
+    for k in 0i32..BIGS {
+        let best = 999i32
+        let at = 0i32
+        for i in 0i32..13 {
+            for j in 0i32..38 {
+                let x = j * 3
+                let y = i * 7 + 5
+                let d = far(notes, x + 3, y + 3)
+                if d >= notes[5] && d < best && !kept(notes, x + 1, y + 1) && !kept(notes, x + 4, y + 4) && free(c, x, y, 6, 6) {
+                    best = d
+                    at = x * 100 + y
+                }
+            }
+        }
+        notes[(10 + k).to_u64()] = at
+    }
+}
+
+/// Brings power to a dark zone in a straight line from the nearest wire or wall that has it.
+@inline(never)
+fn light(c: game.City, mut o: game.Orders, x: i32, y: i32) -> bool {
+    for r in 2i32..30 {
+        for d in 0..4u64 {
+            let xx = x + game.DX[d] * r
+            let yy = y + game.DY[d] * r
+            if game.on_map(xx, yy) && c.cell(xx, yy) & game.CONDBIT != 0 && c.power[(xx * game.H + yy).to_u64()] != 0 {
+                o.line(game.WIRE, xx, yy, x, y)
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// The doorstep of a lot, shared with its neighbour, and here and there a wire across the strip.
+@inline(never)
+fn door(c: game.City, mut o: game.Orders, i: i32) {
+    let y = i / 80 * 7 + 4
+    let x = i % 40 / 2 * 6 + 2
+    let mine = if i % 2 == 0 { x } else { x + 1 }
+    let t = c.tile(mine, y)
+    if t < game.ROADBASE || t > game.LASTROAD { o.line(game.ROAD, x, y, x + 1, y) }
+    if i % 10 == 0 && c.cell(x - 2, y) & game.CONDBIT == 0 { o.build(game.WIRE, x - 2, y) }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let month = notes[0]
+    notes[0] += 1
+    if month == 0 {
+        survey(c, mut notes)
+        notes[3] = 16
+    }
+    // the taxman comes in the one month when the books are closed, and is forgotten in the next
+    let due = c.city_time % 48 >= 44
+    if due && c.funds < 60000 { o.tax(12) } else { o.tax(0) }
+    // gardens, row after row, for ever: only bare earth costs money
+    if month > 10 && c.funds > 15000 { o.line(game.PARK, 0, month % 14 * 7 + 4, 119, month % 14 * 7 + 4) }
+    for k in 0i32..BIGS {
+        let p = notes[(10 + k).to_u64()]
+        if p > 0 && (k == 0 || month > k * 3) && c.funds > 12000 {
+            let x = p / 100 + 1
+            let y = p % 100 + 1
+            if c.cell(x, y) & game.ZONEBIT == 0 { o.build(BIG[k.to_u64()], x, y) }
+        }
+    }
+    if month > 2 {
+        let lines = 0i32
+        for i in 0i32..LOTS {
+            if lines >= 8 { break }
+            let n = (i + month * 137) % LOTS
+            let v = c.cell(lot_x(n), lot_y(n))
+            if v & game.ZONEBIT != 0 && i < 100 { door(c, mut o, n) }
+            if v & game.ZONEBIT != 0 && v & game.PWRBIT == 0 && c.power[(lot_x(n) * game.H + lot_y(n)).to_u64()] == 0 {
+                if light(c, mut o, lot_x(n), lot_y(n)) { lines += 1 }
+            }
+        }
+    }
+    while o.count < 60 && notes[3] < 130 {
+        for i in 0i32..LOTS {
+            let x = lot_x(i)
+            let y = lot_y(i)
+            let d = far(notes, x, y)
+            if d <= notes[3] && d > notes[3] - 8 && o.count < 62 && !kept(notes, x, y) && free(c, x - 1, y - 1, 3, 3) {
+                o.build(kind(notes, i), x, y)
+                door(c, mut o, i)
+            }
+        }
+        if o.count < 60 { notes[3] += 8 }
+    }
+    if notes[3] >= 130 && c.funds > 2000 { notes[3] = 16 }
+}

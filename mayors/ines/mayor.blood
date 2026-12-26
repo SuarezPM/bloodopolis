@@ -1,0 +1,232 @@
+/// Dr. Ines Calloway: sends chimneys to the edge of the map and prescribes trees.
+namespace mayor
+
+// First a poor town with its workshops in the middle. As soon as people come, the workshops are torn down and become groves, and
+// new ones rise at the edge of the map, behind a belt of trees. Homes stand in fours around small groves.
+// Notes: 0 month, 1 and 2 the old market, 3 next quarter, 4 next place on the edge, 5 the move has begun, 6 the quarter on her round, 10.. quarters built.
+
+const SIDE: i32 = 13
+const HIGH: i32 = 10
+
+/// Land that takes a building without a bulldozer.
+fn soft(t: i32) -> bool { t == 0 || (t >= 5 && t <= game.LASTRUBBLE) || (t >= 210 && t <= 220) || t >= game.TINYEXP && t <= 869 }
+
+@inline(never)
+fn free(c: game.City, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    for x in x0..x0 + w {
+        for y in y0..y0 + h {
+            if !game.on_map(x, y) || !soft(c.tile(x, y)) { return false }
+        }
+    }
+    true
+}
+
+/// Brings power to dark zones, each in a straight line from the nearest thing that has it.
+@inline(never)
+fn wire_up(c: game.City, mut o: game.Orders, most: i32) {
+    let left = most
+    for k in 0i32..118 {
+        // begins elsewhere each month, so that one hopeless place doesn't take all the wire
+        let x = 1 + (k + c.city_time * 9) % 118
+        for y in 1i32..game.H - 1 {
+            if left == 0 { return }
+            if c.cell(x, y) & game.ZONEBIT != 0 && c.power[(x * game.H + y).to_u64()] == 0 {
+                let r = 2i32
+                while r < 60 {
+                    for d in 0..4u64 {
+                        let xx = x + game.DX[d] * r
+                        let yy = y + game.DY[d] * r
+                        if r < 60 && game.on_map(xx, yy) && c.cell(xx, yy) & game.CONDBIT != 0 && c.power[(xx * game.H + yy).to_u64()] != 0 {
+                            o.line(game.WIRE, xx, yy, x, y)
+                            left -= 1
+                            r = 99
+                        }
+                    }
+                    r += 1
+                }
+            }
+        }
+    }
+}
+
+/// Puts a big building on the nearest free square that is at least `off` cells from (cx, cy).
+@inline(never)
+fn landmark(c: game.City, mut o: game.Orders, tool: i32, size: i32, cx: i32, cy: i32, off: i32) {
+    let best = 999i32
+    let bx = 0i32
+    let by = 0i32
+    for i in 0i32..(game.W - size) / 2 {
+        for j in 0i32..(game.H - size) / 2 {
+            let x = i * 2
+            let y = j * 2
+            let d = game.abs(x - cx) + game.abs(y - cy)
+            if d >= off && d < best && free(c, x, y, size, size) {
+                best = d
+                bx = x + 1
+                by = y + 1
+            }
+        }
+    }
+    if best < 999 { o.build(tool, bx, by) }
+}
+
+/// Clean power for every 150 zones, and what the city asks for: a stadium, a seaport, an airport.
+fn landmarks(c: game.City, mut o: game.Orders, cx: i32, cy: i32, off: i32) {
+    if c.nuclear_pop * 150 < c.powered_zones + c.unpowered_zones || c.nuclear_pop == 0 {
+        landmark(c, mut o, game.NUCLEAR_PLANT, 4, cx, cy, off)
+    } else if c.res_cap && c.stadium_pop == 0 {
+        landmark(c, mut o, game.BIG_STADIUM, 4, cx, cy, off)
+    } else if c.ind_cap && c.seaport_pop == 0 {
+        landmark(c, mut o, game.SEAPORT, 4, cx, cy, off)
+    } else if c.com_cap && c.airport_pop == 0 {
+        landmark(c, mut o, game.BIG_AIRPORT, 6, cx, cy, off)
+    }
+}
+
+/// Place number n on a spiral of rings around the first.
+@inline(never)
+fn spiral(n: i32) -> (i32, i32) {
+    if n == 0 { return (0, 0) }
+    let ring = 1i32
+    let first = 1i32
+    while n >= first + 8 * ring {
+        first += 8 * ring
+        ring += 1
+    }
+    let k = n - first
+    let side = 2 * ring
+    if k < side { return (k - ring, -ring) }
+    if k < 2 * side { return (ring, k - side - ring) }
+    if k < 3 * side { return (ring - (k - 2 * side), ring) }
+    (-ring, ring - (k - 3 * side))
+}
+
+/// Remembers which places of the spiral were built on, one bit each from notes[10] on.
+fn mark(mut notes: [i32], n: i32) { notes[(10 + n / 30).to_u64()] |= 1i32 << (n % 30) }
+
+fn marked(notes: [i32], n: i32) -> bool { notes[(10 + n / 30).to_u64()] >> (n % 30) & 1 == 1 }
+
+/// Six lots in two rows on a lane, a grove at the right and below.
+fn quarter(mut o: game.Orders, moved: bool, n: i32, x: i32, y: i32) {
+    o.line(game.ROAD, x, y + 3, x + SIDE - 1, y + 3)
+    o.line(game.WIRE, x + 9, y, x + 9, y + HIGH - 1)
+    o.line(game.WIRE, x + 9, y + 1, x + SIDE - 1, y + 1)
+    for i in 0i32..3 {
+        for j in 0i32..2 {
+            let work = n < 6 && n % 2 == 1
+            if work && moved { continue }
+            let tool = if i == 1 && j == 1 && n % 3 == 2 { game.POLICE_STATION } else if i == 1 && j == 1 && n % 3 == 1 { game.FIRE_STATION } else if work {
+                game.FACTORIES } else if i == 1 && (j == 1 || n % 2 == 0) { game.SHOPS } else { game.HOMES }
+            o.build(tool, x + 1 + i * 3, y + 1 + j * 5 - j)
+        }
+    }
+    for k in 7i32..9 { o.line(game.PARK, x, y + k, x + 8, y + k) }
+    for k in 10i32..12 { o.line(game.PARK, x + k, y + 4, x + k, y + HIGH - 1) }
+}
+
+/// Factories on the rim: place n of a walk around the map, 3 cells each, on two sides of a road.
+fn rim(c: game.City, mut o: game.Orders, n: i32) -> bool {
+    let k = n % 38
+    let side = n / 38
+    let along = k * 3 + 2
+    let x = along
+    let y = 5i32
+    if side == 1 { y = game.H - 6 }
+    if side >= 2 {
+        if k < 4 || along > game.H - 14 { return false }
+        x = if side == 2 { 5 } else { game.W - 6 }
+        y = along
+    }
+    let built = false
+    for s in 0i32..2 {
+        let out = if s == 0 { -2 } else { 2 }
+        let zx = if side < 2 { x } else { x + out }
+        let zy = if side < 2 { y + out } else { y }
+        if free(c, zx - 1, zy - 1, 3, 3) {
+            o.build(game.FACTORIES, zx, zy)
+            built = true
+        }
+    }
+    if built {
+        if side < 2 { o.line(game.ROAD, x - 1, y, x + 1, y) } else { o.line(game.ROAD, x, y - 1, x, y + 1) }
+    }
+    built
+}
+
+/// Tears down the workshops near the market, and plants trees there.
+@inline(never)
+fn heal(c: game.City, mut o: game.Orders) {
+    let count = 0i32
+    for x in 13i32..game.W - 13 {
+        for y in 13i32..game.H - 13 {
+            let t = c.tile(x, y)
+            if c.cell(x, y) & game.ZONEBIT != 0 && t >= game.INDBASE && t < game.PORTBASE && count < 4 {
+                o.build(game.DOZER, x, y)
+                for k in -1i32..2 { o.line(game.PARK, x - 1, y + k, x + 1, y + k) }
+                count += 1
+            }
+        }
+    }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let month = notes[0]
+    notes[0] += 1
+    if month == 0 {
+        o.tax(3)
+        let best = -1i32
+        for i in 0i32..8 {
+            for j in 0i32..7 {
+                let x = 40 + i * 4
+                let y = 32 + j * 4
+                let v = 0i32
+                for k in 0i32..25 {
+                    if free(c, x + (k % 5 - 2) * SIDE, y + (k / 5 - 2) * HIGH, 9, 7) { v += 1 }
+                }
+                if v > best {
+                    best = v
+                    notes[1] = x
+                    notes[2] = y
+                }
+            }
+        }
+    }
+    if month > 1 { wire_up(c, mut o, 6) }
+    if month % 4 == 0 && c.funds > 9000 { landmarks(c, mut o, notes[1], notes[2], 36) }
+    if c.city_pop_last > 2500 { notes[5] = 1 }
+    if notes[5] == 1 {
+        heal(c, mut o)
+        // work for all, but far away
+        let tries = 0i32
+        while c.funds > 5000 && c.ind_valve > 0 && notes[4] < 152 && tries < 40 && o.count < 45 {
+            // the walk leaps, so that every side gets its share
+            if rim(c, mut o, notes[4] * 45 % 152) { tries += 12 }
+            notes[4] += 1
+            tries += 1
+        }
+    }
+    // house calls: a quarter that lost something gets it back
+    if c.funds > 4000 && notes[3] > 0 {
+        for _ in 0i32..8 {
+            notes[6] = (notes[6] + 1) % notes[3]
+            if marked(notes, notes[6]) {
+                let (i, j) = spiral(notes[6])
+                quarter(mut o, notes[5] == 1, notes[6], notes[1] + i * SIDE, notes[2] + j * HIGH)
+                break
+            }
+        }
+    }
+    let tries = 0i32
+    while c.funds > 6000 && c.res_valve > 0 && tries < 60 && o.count < 40 && notes[3] < 170 {
+        tries += 1
+        let (i, j) = spiral(notes[3])
+        let x = notes[1] + i * SIDE
+        let y = notes[2] + j * HIGH
+        notes[3] += 1
+        // twelve cells from the rim nobody may live
+        if x < 14 || y < 14 || x + SIDE > game.W - 14 || y + HIGH > game.H - 14 { continue }
+        if !free(c, x, y, 9, 3) && !free(c, x, y + 4, 9, 3) { continue }
+        quarter(mut o, notes[5] == 1, notes[3] - 1, x, y)
+        mark(mut notes, notes[3] - 1)
+    }
+}

@@ -44,6 +44,10 @@ Numbers, all `i32`: `funds`, `city_time` (48 a year), `city_pop_last` (people), 
 - Trips: homes want to reach shops, shops want factories, factories want homes, all within about 30 cells of road.
 - One coal plant feeds about 700 cells, roughly 70 zones.
 - Factories, traffic and coal plants smoke, and smoke drives homes away. Land is worth more near the middle of the city, near woods and water, and where crime is low.
+- A city without any factory never starts to grow. Parks and woods raise the value of land beside them, traffic and smoke lower it. `land_value` is 0 where nothing is built yet.
+- `city_score` falls with crime, pollution, dear land, taxes, traffic, unemployment and fires, with zones in the dark, and when people leave.
+- Nothing puts a fire out but the fire stations nearby (their reach counts, and their funding). A gap of bare land stops it.
+- Roads, rails and wires that can't be laid at one cell leave a hole there and go on behind it.
 - Trees, rubble and loose wires give way to a building by themselves; water doesn't.
 - Fires, floods and worse happen. What burned is rubble; it must be built again.
 - Every city starts in 1900 with $200,000 on empty land, each on other land.
@@ -55,4 +59,4 @@ python3 mayors/build.py NAME      # checks it and builds out/mayors/NAME.wasm
 node mayors/try.mjs NAME planner  # thirty years on six lands, beside the first mayor
 ```
 
-`mayors/planner/planner.blood` is a whole mayor that you may learn from. Blood in short: `let` is mutable; `if` is an expression; loops are `while`, `for x in 0i32..10`; `&&`, `||`, `!`; no implicit numbers (`x.to_i32()`), arrays are indexed with `u64` (`notes[3]`, `TABLE[i.to_u64()]`); `const T: [i32; 4] = [..]`; functions `fn name(city: game.City, x: i32) -> i32 { .. }`; one that changes a parameter takes `mut p: T` and is called `f(mut p)`. Overflow and a place outside an array stop the mayor. The compiler's messages say what to write instead.
+`mayors/planner/planner.blood` is a whole mayor that you may learn from. Blood in short: `let` is mutable; `if` is an expression; loops are `while`, `for x in 0i32..10`; `&&`, `||`, `!`; no implicit numbers (`x.to_i32()`), arrays are indexed with `u64` (`notes[3]`, `TABLE[i.to_u64()]`); `const T: [i32; 4] = [..]`; functions `fn name(city: game.City, x: i32) -> i32 { .. }`; one that changes a parameter takes `mut p: T` and is called `f(mut p)`. Overflow, a place outside an array, and more than 20 million steps in a month stop the mayor (`unreachable` in the trial): look at a part of the map each month and keep the place in `notes`. There is no random function; keep a small generator in `notes` if you want one, and mix `city.funds` or the land into it. The compiler's messages say what to write instead.

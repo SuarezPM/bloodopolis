@@ -1,0 +1,154 @@
+/// Mabel Thorne: wants full marks, so she adds one tidy village at a time.
+namespace mayor
+
+// Villages of 11 by 9 cells on a spiral: homes and shops look at each other across a lane, so nobody ever drives. Constables
+// everywhere and no taxes; six factories give the work that shops alone cannot. The town must be a little bigger at each year's judgement: it grows by plan, not by haste.
+// Notes: 0 month, 1 and 2 the first village, 3 next place on the spiral, 4 villages built, 5 big building that waits,
+// 7 the village called at,
+// 8 where the first three end, 10.. the places with a village.
+
+const WIDE: i32 = 11
+const HIGH: i32 = 9
+const PACE: i32 = 40
+
+/// Land that takes a building without a bulldozer.
+fn soft(t: i32) -> bool { t == 0 || (t >= 5 && t <= game.LASTRUBBLE) || (t >= 210 && t <= 220) || t >= game.TINYEXP && t <= 869 }
+
+@inline(never)
+fn free(c: game.City, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    for x in x0..x0 + w {
+        for y in y0..y0 + h {
+            if !game.on_map(x, y) || !soft(c.tile(x, y)) { return false }
+        }
+    }
+    true
+}
+
+/// Brings power to dark zones, each in a straight line from the nearest thing that has it.
+@inline(never)
+fn wire_up(c: game.City, mut o: game.Orders, most: i32) {
+    let left = most
+    for k in 0i32..118 {
+        // begins elsewhere each month, so that one hopeless place doesn't take all the wire
+        let x = 1 + (k + c.city_time * 9) % 118
+        for y in 1i32..game.H - 1 {
+            if left == 0 { return }
+            if c.cell(x, y) & game.ZONEBIT != 0 && c.power[(x * game.H + y).to_u64()] == 0 {
+                let r = 2i32
+                while r < 60 {
+                    for d in 0..4u64 {
+                        let xx = x + game.DX[d] * r
+                        let yy = y + game.DY[d] * r
+                        if r < 60 && game.on_map(xx, yy) && c.cell(xx, yy) & game.CONDBIT != 0 && c.power[(xx * game.H + yy).to_u64()] != 0 {
+                            o.line(game.WIRE, xx, yy, x, y)
+                            left -= 1
+                            r = 99
+                        }
+                    }
+                    r += 1
+                }
+            }
+        }
+    }
+}
+
+/// Place number n on a spiral of rings around the first.
+@inline(never)
+fn spiral(n: i32) -> (i32, i32) {
+    if n == 0 { return (0, 0) }
+    let ring = 1i32
+    let first = 1i32
+    while n >= first + 8 * ring {
+        first += 8 * ring
+        ring += 1
+    }
+    let k = n - first
+    let side = 2 * ring
+    if k < side { return (k - ring, -ring) }
+    if k < 2 * side { return (ring, k - side - ring) }
+    if k < 3 * side { return (ring - (k - 2 * side), ring) }
+    (-ring, ring - (k - 3 * side))
+}
+
+/// Remembers which places of the spiral were built on, one bit each from notes[10] on.
+fn mark(mut notes: [i32], n: i32) { notes[(10 + n / 30).to_u64()] |= 1i32 << (n % 30) }
+
+fn marked(notes: [i32], n: i32) -> bool { notes[(10 + n / 30).to_u64()] >> (n % 30) & 1 == 1 }
+
+/// Orders a whole village. What stands already costs nothing, so the same order repairs one.
+fn village(mut o: game.Orders, young: bool, n: i32, x: i32, y: i32) {
+    o.line(game.WIRE, x, y, x + WIDE - 1, y)
+    o.line(game.WIRE, x, y, x, y + HIGH - 1)
+    o.line(game.ROAD, x + 1, y + 4, x + 9, y + 4)
+    for i in 0i32..3 {
+        let middle = i == 1
+        o.build(if middle { game.SHOPS } else { game.HOMES }, x + 2 + i * 3, y + 2)
+        o.build(if middle && n % 4 == 1 { game.FIRE_STATION } else if middle { game.POLICE_STATION } else if young { game.FACTORIES } else { game.SHOPS }, x + 2 + i * 3, y + 6)
+    }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let month = notes[0]
+    notes[0] += 1
+    if month == 0 {
+        o.tax(0)
+        let best = -1i32
+        for i in 0i32..6 {
+            for j in 0i32..6 {
+                let x = 26 + i * 11
+                let y = 22 + j * 9
+                let v = 0i32
+                for k in 0i32..25 {
+                    if free(c, x + (k % 5 - 2) * WIDE, y + (k / 5 - 2) * HIGH, WIDE, HIGH) { v += 1 }
+                }
+                if v > best {
+                    best = v
+                    notes[1] = x
+                    notes[2] = y
+                }
+            }
+        }
+        notes[5] = game.NUCLEAR_PLANT
+    }
+    wire_up(c, mut o, 6)
+    if c.funds < 3000 { return }
+    // the mayor calls at four villages a month and has mended what is broken
+    for _ in 0i32..12 {
+        if notes[3] == 0 || o.count > 36 { break }
+        notes[7] = (notes[7] + 1) % notes[3]
+        if marked(notes, notes[7]) {
+            let (i, j) = spiral(notes[7])
+            village(mut o, notes[7] < notes[8], notes[7], notes[1] + i * WIDE, notes[2] + j * HIGH)
+        }
+    }
+    if c.funds < 9000 { return }
+    // a big building takes a while to show: ask once in half a year
+    if notes[5] == 0 && month % 6 == 0 {
+        if (c.powered_zones + c.unpowered_zones) > 130 * c.nuclear_pop { notes[5] = game.NUCLEAR_PLANT }
+        if c.res_cap && c.stadium_pop == 0 { notes[5] = game.BIG_STADIUM }
+        if c.com_cap && c.airport_pop == 0 { notes[5] = game.BIG_AIRPORT }
+    }
+    // three villages at once, then one more every PACE months: a hundred full shops would cry for an airport and its smoke
+    let plan = 3 + month / PACE
+    let tries = 0i32
+    while (notes[4] < plan || notes[5] != 0) && tries < 200 && o.count < 50 {
+        tries += 1
+        let (i, j) = spiral(notes[3])
+        let x = notes[1] + i * WIDE
+        let y = notes[2] + j * HIGH
+        notes[3] += 1
+        if notes[3] > 300 { return }
+        if !free(c, x, y, WIDE, HIGH) { continue }
+        if notes[5] != 0 {
+            o.line(game.WIRE, x, y, x + WIDE - 1, y)
+            o.line(game.WIRE, x, y, x, y + HIGH - 1)
+            o.build(notes[5], x + 2, y + 2)
+            notes[5] = 0
+        } else {
+            village(mut o, notes[4] < 3, notes[3] - 1, x, y)
+            mark(mut notes, notes[3] - 1)
+            notes[4] += 1
+            if notes[4] == 3 { notes[8] = notes[3] }
+        }
+    }
+}

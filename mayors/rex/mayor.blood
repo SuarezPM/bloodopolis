@@ -1,0 +1,224 @@
+/// Rex Harlan: sells the view first, sunlight second, and evicts what won't pay.
+namespace mayor
+
+// Every month he prices all lots that touch the city, by what the neighbours are worth and by the water and woods around. The dearest
+// become homes, a few of them shops, the cheapest factories. Dead homes on bad land are razed for industry, factories that
+// stand on good land are razed for homes. Streets run north and south, seven cells apart, as long as the lots along them.
+// Notes: 0 month, 1 and 2 the first lot, 3 lots sold.
+
+/// Land that takes a building without a bulldozer.
+fn soft(t: i32) -> bool { t == 0 || (t >= 5 && t <= game.LASTRUBBLE) || (t >= 210 && t <= 220) || t >= game.TINYEXP && t <= 869 }
+
+@inline(never)
+fn free(c: game.City, x0: i32, y0: i32, w: i32, h: i32) -> bool {
+    for x in x0..x0 + w {
+        for y in y0..y0 + h {
+            if !game.on_map(x, y) || !soft(c.tile(x, y)) { return false }
+        }
+    }
+    true
+}
+
+/// Brings power to dark zones, each in a straight line from the nearest thing that has it.
+@inline(never)
+fn wire_up(c: game.City, mut o: game.Orders, most: i32) {
+    let left = most
+    for k in 0i32..118 {
+        // begins elsewhere each month, so that one hopeless place doesn't take all the wire
+        let x = 1 + (k + c.city_time * 9) % 118
+        for y in 1i32..game.H - 1 {
+            if left == 0 { return }
+            if c.cell(x, y) & game.ZONEBIT != 0 && c.power[(x * game.H + y).to_u64()] == 0 {
+                let r = 2i32
+                while r < 60 {
+                    for d in 0..4u64 {
+                        let xx = x + game.DX[d] * r
+                        let yy = y + game.DY[d] * r
+                        if r < 60 && game.on_map(xx, yy) && c.cell(xx, yy) & game.CONDBIT != 0 && c.power[(xx * game.H + yy).to_u64()] != 0 {
+                            o.line(game.WIRE, xx, yy, x, y)
+                            left -= 1
+                            r = 99
+                        }
+                    }
+                    r += 1
+                }
+            }
+        }
+    }
+}
+
+/// Puts a big building on the nearest free square that is at least `off` cells from (cx, cy).
+@inline(never)
+fn landmark(c: game.City, mut o: game.Orders, tool: i32, size: i32, cx: i32, cy: i32, off: i32) {
+    let best = 999i32
+    let bx = 0i32
+    let by = 0i32
+    for i in 0i32..(game.W - size) / 2 {
+        for j in 0i32..(game.H - size) / 2 {
+            let x = i * 2
+            let y = j * 2
+            let d = game.abs(x - cx) + game.abs(y - cy)
+            if d >= off && d < best && free(c, x, y, size, size) {
+                best = d
+                bx = x + 1
+                by = y + 1
+            }
+        }
+    }
+    if best < 999 { o.build(tool, bx, by) }
+}
+
+/// Clean power for every 150 zones, and what the city asks for: a stadium, a seaport, an airport.
+fn landmarks(c: game.City, mut o: game.Orders, cx: i32, cy: i32, off: i32) {
+    if c.nuclear_pop * 150 < c.powered_zones + c.unpowered_zones || c.nuclear_pop == 0 {
+        landmark(c, mut o, game.NUCLEAR_PLANT, 4, cx, cy, off)
+    } else if c.res_cap && c.stadium_pop == 0 {
+        landmark(c, mut o, game.BIG_STADIUM, 4, cx, cy, off)
+    } else if c.ind_cap && c.seaport_pop == 0 {
+        landmark(c, mut o, game.SEAPORT, 4, cx, cy, off)
+    } else if c.com_cap && c.airport_pop == 0 {
+        landmark(c, mut o, game.BIG_AIRPORT, 6, cx, cy, off)
+    }
+}
+
+/// Water and trees around a place: what the brochure calls a view.
+@inline(never)
+fn view(c: game.City, x: i32, y: i32) -> i32 {
+    let n = 0i32
+    for i in -3i32..4 {
+        for j in -3i32..4 {
+            if game.on_map(x + i * 2, y + j * 2) {
+                let t = c.tile(x + i * 2, y + j * 2)
+                if t > 0 && t < game.RUBBLE { n += 1 }
+            }
+        }
+    }
+    n
+}
+
+/// The dearest land beside a lot, 0 where the city hasn't come yet.
+fn beside(c: game.City, x: i32, y: i32) -> i32 {
+    let best = 0i32
+    for i in -1i32..2 {
+        for j in -1i32..2 {
+            if game.on_map(x + i * 4, y + j * 3) { best = game.max(best, c.land_value[game.at2(x + i * 4, y + j * 3)].to_i32() - c.pollution[game.at2(x + i * 4, y + j * 3)].to_i32() / 2 + 1) }
+        }
+    }
+    best
+}
+
+fn lot_x(i: i32) -> i32 { i / 2 * 7 + if i % 2 == 0 { 1 } else { 5 } }
+
+/// Buys a lot, with its piece of street.
+fn buy(mut o: game.Orders, tool: i32, i: i32, j: i32) {
+    let street = i / 2 * 7 + 3
+    let y = j * 3 + 1
+    o.line(game.ROAD, street, y - 1, street, y + 1)
+    if j % 5 == 2 { o.build(game.WIRE, street, y) }
+    o.build(tool, lot_x(i), y)
+}
+
+/// Takes the dearest (or the cheapest) free lot at the edge of the city.
+@inline(never)
+fn deal(c: game.City, mut o: game.Orders, tool: i32, dear: bool, skip: i32) {
+    let best: i32 = -9999
+    let at = -1i32
+    for i in 0i32..34 {
+        for j in 0i32..33 {
+            // his agents never look at the same lots
+            if (i + j * 3) % 8 != skip { continue }
+            let x = lot_x(i)
+            let y = j * 3 + 1
+            if !free(c, x - 1, y - 1, 3, 3) { continue }
+            let near = beside(c, x, y)
+            if near == 0 { continue }
+            let price = if dear { near + view(c, x, y) * 2 } else { -near }
+            if price > best {
+                best = price
+                at = i * 100 + j
+            }
+        }
+    }
+    if at >= 0 { buy(mut o, tool, at / 100, at % 100) }
+}
+
+/// No house stands on this empty residential zone.
+fn bare(c: game.City, x: i32, y: i32) -> bool {
+    for xx in x - 1..x + 2 {
+        for yy in y - 1..y + 2 {
+            if c.tile(xx, yy) >= game.LHTHR && c.tile(xx, yy) <= game.HHTHR { return false }
+        }
+    }
+    true
+}
+
+/// Razes homes where nobody pays rent, and factories that spoil a good address.
+@inline(never)
+fn evict(c: game.City, mut o: game.Orders, month: i32) {
+    let count = 0i32
+    for n in 0i32..1122 {
+        let k = (n + month * 97) % 1122
+        let i = k / 33
+        let j = k % 33
+        let x = lot_x(i)
+        let y = j * 3 + 1
+        if !game.on_map(x, y) || c.cell(x, y) & game.ZONEBIT == 0 { continue }
+        let t = c.tile(x, y)
+        let worth = c.land_value[game.at2(x, y)].to_i32()
+        let dead = t == game.FREEZ && bare(c, x, y) && worth < 30
+        let waste = t >= game.INDBASE && t < game.PORTBASE && beside(c, x, y) > 90
+        if dead || waste {
+            o.build(game.DOZER, x, y)
+            o.build(if dead { game.FACTORIES } else { game.HOMES }, x, y)
+            count += 1
+            if count == 3 { return }
+        }
+    }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    let month = notes[0]
+    notes[0] += 1
+    if month == 0 {
+        o.tax(6)
+        // the first lots: dry ground with the best view, not too far from the middle
+        let best: i32 = -9999
+        for i in 10i32..24 {
+            for j in 9i32..24 {
+                let x = lot_x(i)
+                let y = j * 3 + 1
+                if free(c, x - 1, y - 1, 3, 12) {
+                    let v = view(c, x, y) * 2 - game.abs(x - 60) - game.abs(y - 50)
+                    if v > best {
+                        best = v
+                        notes[1] = i
+                        notes[2] = j
+                    }
+                }
+            }
+        }
+        for k in 0i32..4 { buy(mut o, if k == 1 { game.SHOPS } else if k == 3 { game.FACTORIES } else { game.HOMES }, notes[1], notes[2] + k) }
+        landmark(c, mut o, game.NUCLEAR_PLANT, 4, lot_x(notes[1]), notes[2] * 3 + 1, 24)
+        return
+    }
+    wire_up(c, mut o, 6)
+    if c.funds < 4000 { return }
+    if month % 4 == 1 && c.funds > 9000 { landmarks(c, mut o, lot_x(notes[1]), notes[2] * 3 + 1, 34) }
+    if month % 3 == 0 && month > 60 { evict(c, mut o, month) }
+    for k in 0i32..6 {
+        let n = notes[3]
+        let skip = n % 8
+        if n % 40 == 17 {
+            deal(c, mut o, game.FIRE_STATION, true, skip)
+        } else if n % 40 == 34 {
+            deal(c, mut o, game.POLICE_STATION, true, skip)
+        } else if n % 3 == 1 {
+            if c.com_valve > -500 { deal(c, mut o, game.SHOPS, true, skip) }
+        } else if n % 6 == 5 {
+            if c.ind_valve > -500 { deal(c, mut o, game.FACTORIES, false, skip) }
+        } else if c.res_valve > -500 {
+            deal(c, mut o, game.HOMES, true, skip)
+        }
+        notes[3] += 1
+    }
+}
