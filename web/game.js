@@ -252,27 +252,30 @@ const drawCountry = (k) => {
     }
     return
   }
+  let ration = 2500
   for (const [id, c] of realm.near) {
     const o = realm.cities[id], x = (o.x - realm.x) * 16, y = (o.y - realm.y) * 16
-    if (eye.z < 5) {
-      if (c.fresh || !c.mid) {
+    const close = eye.z >= 5
+    if (c.fresh || !c.mid) {
+      if (!close || !c.mid) {
         c.mid ||= sheet(W, H)
         const h = c.mid.getContext('2d'), im = h.createImageData(W, H), px = new Uint32Array(im.data.buffer)
         for (let i = 0; i < 12000; i++) px[i % H * W + (i / H | 0)] = average[c.map[i] & 1023]
-        h.putImageData(im, 0, 0); c.fresh = false
+        h.putImageData(im, 0, 0)
       }
-      pen.imageSmoothingEnabled = eye.z < 2; pen.drawImage(c.mid, x, y, W * 16, H * 16)
-      continue
+      c.fresh = false; c.todo = 0
     }
-    if (!c.big) {
+    if (close && !c.big) {
       c.big = pictures.find((p) => !realm.near.has(p.id) || realm.near.get(p.id).big !== p) || (pictures.push({ paper: sheet(W * 16, H * 16), shown: new Int16Array(12000) }), pictures.at(-1))
-      c.big.id = id; c.big.shown.fill(-1); c.fresh = true
+      c.big.id = id; c.big.shown.fill(-1); c.todo = 0; c.whole = false
     }
-    if (c.fresh) {
+    if (close && c.todo < 12000) { // a part of the cells for each picture, so that the zoom never waits
       const h = c.big.paper.getContext('2d')
-      for (let i = 0; i < 12000; i++) { const t = look(c.map[i], false); if (t !== c.big.shown[i]) { c.big.shown[i] = t; put(h, t, i / H | 0, i % H) } }
-      c.fresh = false
+      let i = c.todo
+      for (; i < 12000 && ration > 0; i++) { const t = look(c.map[i], false); if (t !== c.big.shown[i]) { c.big.shown[i] = t; put(h, t, i / H | 0, i % H); ration-- } }
+      c.todo = i; if (i === 12000) c.whole = true
     }
+    if (!close || !c.whole) { pen.imageSmoothingEnabled = eye.z < 2; pen.drawImage(c.mid, x, y, W * 16, H * 16); continue }
     pen.imageSmoothingEnabled = k < 1; pen.drawImage(c.big.paper, x, y)
     for (let i = 0; i < c.sprites.length; i += 4) {
       const [kind, frame, sx, sy] = c.sprites.slice(i, i + 4), big = KINDS[kind][0], [ox, oy] = OFFSET[kind]
