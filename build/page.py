@@ -3,6 +3,7 @@
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,8 +20,11 @@ def main():
     js = (ROOT / "web/game.js").read_text()
     layout = re.sub(r"^//.*\n", "", (ROOT / "out/layout.mjs").read_text()).replace("export ", "")
     js = re.sub(r"^import .*\n", "", js, flags=re.M)
-    js = re.sub(r"^\s*(//|/\*).*\n", "", js, flags=re.M)
-    js = f'const ART="{(ROOT / "web/art.txt").read_text()}",WASM={text_of((ROOT / "out/city.wasm").read_bytes())}\n{layout}{js}'
+    js = layout + re.sub(r"^\s*(//|/\*).*\n", "", js, flags=re.M)
+    if shutil.which("bun"):  # smaller; the page works without it too
+        (ROOT / "out/game.js").write_text(js)
+        js = subprocess.run(["bun", "build", "--minify", str(ROOT / "out/game.js")], capture_output=True, check=True, text=True).stdout
+    js = f'const ART="{(ROOT / "web/art.txt").read_text()}",WASM={text_of((ROOT / "out/city.wasm").read_bytes())}\n{js}'
     assert "</script" not in js and "<!--" not in js
     css = re.sub(r"\n\s*", "", (ROOT / "web/style.css").read_text())
     page = page.replace("/*CSS*/", css).replace("<script>/*JS*/", '<script type="module">/*JS*/').replace("/*JS*/", js)

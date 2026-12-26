@@ -86,7 +86,8 @@ fn act(mut c: City, a: [i32], last: i32) -> i32 {
 /// Adds the messages since `seen` to the hash of all news; sounds aren't compared.
 @overflow(wrap)
 fn listen(c: City, mut seen: u32, mut news: u64) {
-    if c.event_count - seen > EVENTS { news = 0 }
+    if news == 0 { return }
+    if c.event_count - seen > EVENTS { seen = c.event_count - EVENTS }
     while seen != c.event_count {
         let e = c.events[seen % EVENTS]
         if e & 0xff < 128 { news = (news ^ e.to_u64()) * 1099511628211 }
@@ -94,7 +95,11 @@ fn listen(c: City, mut seen: u32, mut news: u64) {
     }
 }
 
-fn whole(c: City, mut out: std.bytes.Bytes, text: bool, news: u64) -> u64 { part(c.parts(mut out, text), mut out, text, "news", news) }
+/// With NEWS=0, for the comparison with WebAssembly, `news` stays 0 and is left out.
+fn whole(c: City, mut out: std.bytes.Bytes, text: bool, news: u64) -> u64 {
+    let h = c.parts(mut out, text)
+    if news == 0 { h } else { part(h, mut out, text, "news", news) }
+}
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let a = std.os.args()
@@ -123,7 +128,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
     let result = 9i32
     c.next_random = number(a[1]).to_u32()
     let seen = c.event_count
-    let news: u64 = 14695981039346656037
+    let news: u64 = if number(std.sys.Env.var("NEWS") ?? "1") == 0 { 0 } else { 14695981039346656037 }
     let out = std.bytes.Bytes.new()
     let h = whole(c, mut out, dump == -1, news)
     if dump == -2 {

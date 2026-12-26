@@ -2,7 +2,7 @@
 
 Bytes, measured by `build/sizes.sh` (blood 0.0.23, wasm-opt version 134, brotli -q 11).
 
-| File | Plain | Brotli |
-|---|---|---|
-| `out/city.wasm` | 57743 | 22902 |
-| `out/index.html` | 489680 | 76257 |
+| File | Plain | Brotli | gzip |
+|---|---|---|---|
+| `out/city.wasm` | 45195 | 18954 | 21191 |
+| `out/index.html` | 460512 | 69530 | 86666 |

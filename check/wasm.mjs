@@ -13,7 +13,7 @@ const steps = Math.round(years * 768)
 let wrong = 0, total = 0
 for (const city of cities) {
   const file = readFileSync(city)
-  const native = spawnSync(here + 'out/bloodcity', [steps, seed, 1, city], { maxBuffer: 1 << 30 }).stdout.toString().split('\n')
+  const native = spawnSync(here + 'out/bloodcity', [steps, seed, 1, city], { maxBuffer: 1 << 30, env: { NEWS: '0' } }).stdout.toString().split('\n')
   const side = async (f) => {
     const e = await open(f)
     e.__wasm_call_ctors?.()
