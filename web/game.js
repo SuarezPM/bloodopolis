@@ -162,7 +162,7 @@ const laborer = () => {
       view(Uint8Array, ORDERS, 1540).set(mem().subarray(m.orders, m.orders + 1540)); view(Uint8Array, q.c + SIZE, 256).set(mem().subarray(m.notes, m.notes + 256))
       E.city_obey(q.c, ORDERS)
     } catch { // out of steps, or it broke a rule: the first mayor takes the city
-      fired.push(q.id); hired[q.mayor] = hire(m.module); q.mayor = -1; view(Uint8Array, q.c + SIZE, 256).fill(0)
+      fired.push(q.id); try { hired[q.mayor] = hire(m.module) } catch { hired[q.mayor] = null } q.mayor = -1; view(Uint8Array, q.c + SIZE, 256).fill(0)
     }
   }
   const make = (id, seed, mayor, state) => {
@@ -194,7 +194,7 @@ const laborer = () => {
   onmessage = ({ data: d }) => {
     if (d.module) {
       ({ AT, SIZE, average } = d); E = new WebAssembly.Instance(d.module).exports; E.__wasm_call_ctors?.(); ORDERS = E.blood_alloc(4 + 64 * 24, 16) >>> 0
-      hired = d.mayors.map(hire)
+      hired = d.mayors.map((m) => { try { return m && hire(m) } catch { return null } }) // null: another worker has it, or there is no memory left
       for (const [id, seed, mayor] of d.cities) make(id, seed, mayor)
     } else if (d.take !== undefined) { // the visitor governs it now
       const q = cities.get(d.take); cities.delete(d.take); run(q, until); postMessage({ taken: d.take, state: view(Uint8Array, q.c, SIZE + 256).slice() }); E.blood_free(q.c, SIZE + 256); return
@@ -254,6 +254,8 @@ const openCountry = async () => {
   const face = sheet(COLS * 62, ROWS * 52), g = face.getContext('2d')
   g.fillStyle = '#6666e6'; g.fillRect(0, 0, face.width, face.height); g.fillStyle = '#cc7f66'
   for (const c of cities) g.fillRect(c.x / 2 - 3, c.y / 2 - 3, 66, 56)
+  // all cities of a mayor lie with one worker: every module needs a large piece of the browser's address space
+  for (const c of cities) c.worker = (c.mayor < 0 ? c.id : c.mayor) % n
   realm = { cities, staff, face, g, x: 0, y: 0, own: null, until: 0, owed: 0, open: n, near: new Map(), seen: '', workers: [] }
   for (let i = 0; i < n; i++) {
     const w = new Worker(code)
@@ -267,7 +269,7 @@ const openCountry = async () => {
       for (let k = 0; k < d.people.length; k += 2) cities[d.people[k]].people = d.people[k + 1]
       for (const m of d.maps) { const o = realm.near.get(m.id) || { shown: null }; realm.near.set(m.id, Object.assign(o, m, { fresh: true })) }
     }
-    w.postMessage({ module: MODULE, AT, SIZE, average, cities: cities.filter((c) => c.id % n === i).map((c) => [c.id, c.seed, c.mayor]), mayors: staff.map((m) => m.module) })
+    w.postMessage({ module: MODULE, AT, SIZE, average, cities: cities.filter((c) => c.worker === i).map((c) => [c.id, c.seed, c.mayor]), mayors: staff.map((m, k) => (k % n === i ? m.module : null)) })
     realm.workers.push(w)
   }
 }
@@ -337,7 +339,7 @@ const giveBack = () => {
   const c = realm.own
   if (!c) return
   const state = new Uint8Array(SIZE + 256); state.set(view(Uint8Array, C, SIZE)); state.set(c.notes, SIZE)
-  realm.workers[c.id % realm.workers.length].postMessage({ give: c.id, mayor: c.mayor, state, at: realm.until - realm.until % 64 }); realm.own = null; realm.seen = '-'
+  realm.workers[c.worker].postMessage({ give: c.id, mayor: c.mayor, state, at: realm.until - realm.until % 64 }); realm.own = null; realm.seen = '-'
 }
 const takeOver = (id) => {
   const c = realm.cities[id]
@@ -346,7 +348,7 @@ const takeOver = (id) => {
     view(Uint8Array, C, SIZE).set(d.state.subarray(0, SIZE)); c.notes = d.state.slice(SIZE); flag('mine', 1); center(c); realm.own = c; realm.near.delete(id); shown.fill(-1)
     seen = get('event_count') >>> 0; cityName = c.name; changed = true; before.clear(); $('news').textContent = ''; lookAt(60, 50, Math.max(eye.tz, 14)); mode()
   }
-  realm.workers[id % realm.workers.length].postMessage({ take: id })
+  realm.workers[c.worker].postMessage({ take: id })
 }
 const mode = () => { const far = !!realm && !realm.own; document.body.classList.toggle('far', far); if (far) choose(TOOLS[0]) }
 
