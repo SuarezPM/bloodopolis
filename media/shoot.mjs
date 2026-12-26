@@ -28,7 +28,7 @@ const shot = async (i, keep) => Buffer.from(await p.evaluate(async ([i, keep, ki
 if (out.endsWith('.png')) { for (let i = begin; i < first; i++) await shot(i, false); writeFileSync(out, await shot(first, true)) } else {
   const dir = mkdtempSync('/tmp/shoot-'), mp4 = out.endsWith('.mp4')
   const args = mp4 ? ['-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', s.fps, '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', process.env.CRF || 16, '-pix_fmt', 'yuv420p', out]
-    : ['-f', 'image2pipe', '-c:v', 'png', '-framerate', s.fps, '-i', '-', '-c:v', 'libwebp_anim', '-lossless', 0, '-q:v', process.env.Q || 60, '-compression_level', 6, '-loop', 0, out]
+    : ['-f', 'image2pipe', '-c:v', 'png', '-framerate', s.fps, '-i', '-', ...(process.env.WIDTH ? ['-vf', `scale=${process.env.WIDTH}:-2:flags=area`] : []), '-c:v', 'libwebp_anim', '-lossless', 0, '-q:v', process.env.Q || 60, '-compression_level', 6, '-loop', 0, out]
   const f = spawn('ffmpeg', ['-v', 'error', '-y', ...args.map(String)], { stdio: ['pipe', 'inherit', 'inherit'] })
   for (let i = begin; i < last; i++) { const d = await shot(i, i >= first); if (d.length && !f.stdin.write(d)) await new Promise((r) => f.stdin.once('drain', r)) }
   f.stdin.end(); await new Promise((r) => f.on('close', r)); rmSync(dir, { recursive: true })
