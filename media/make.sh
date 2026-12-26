@@ -21,6 +21,8 @@ case " $* " in *" film "*)
   ffmpeg -v error -y -i "$work/bloodopolis-large.mp4" -filter_complex "$f[v0][v1][v2][v3][v4][v5]concat=n=6:v=1,fps=11,scale=960:-1[v]" -map "[v]" -c:v libwebp_anim -q:v 42 -compression_level 6 -loop 0 docs/film.webp ;;
 esac
 case " $* " in *" pictures "*)
+  o=out/original; bwrap --unshare-all --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --dev /dev --ro-bind $o /o --setenv MAPS 32 \
+    /o/reference 3072 42 1 /o/core/content/micropolis/cities/kyoto.cty > out/kyoto.maps
   Q=40 shoot wordmark docs/wordmark.webp & Q=42 WIDTH=1000 shoot strips docs/1989-or-blood.webp & Q=40 WIDTH=1000 shoot lands docs/same-land.webp & Q=42 WIDTH=1000 shoot monster docs/monster.webp & wait
   node media/card.mjs "$work/card.png"; magick "$work/card.png" -colors 200 docs/social-card.png; python3 media/badges.py ;;
 esac

@@ -90,6 +90,7 @@ It speaks English and Spanish, and plays with fingers.
 | Claim | Command |
 |---|---|
 | the game, native and for the web | `sh build/build.sh` |
+| the 25 mayors of the country | `python3 mayors/build.py mayors/*/ && python3 mayors/index.py` |
 | the same state as the original after every step | `sh build/original.sh`, `python3 check/lockstep.py --years 20 cities/tokyo.cty` |
 | WebAssembly does the same | `node check/wasm.mjs 10 42 cities/tokyo.cty` |
 | the country does the same, and how fast | `node check/country.mjs URL 10` |
