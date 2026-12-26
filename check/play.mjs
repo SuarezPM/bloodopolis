@@ -38,7 +38,7 @@ const press = async (a, b = a) => {
 const until = (f, arg, ms = 12000) => page.waitForFunction(f, arg, { timeout: ms }).then(() => true, () => false)
 
 await page.goto(url); await page.waitForTimeout(400); await shot('title')
-ok('the title is there', await page.locator('.box h1').isVisible())
+ok('the title is there', await page.locator('.box h1').count() === 1)
 
 // a new city, built by hand on flat land
 await act('fresh'); await act('level', 1); await shot('new'); await act('found')

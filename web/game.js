@@ -124,7 +124,7 @@ const paintVeil = () => {
 
 const eye = { x: 60, y: 50, z: 24, tx: 60, ty: 50, tz: 24 }
 let ratio = 1, shake = 0
-const least = () => Math.min(innerWidth / 130, innerHeight / 110)
+const least = () => Math.min(innerWidth / 130, innerHeight / 110, 8)
 const limit = () => {
   eye.tz = Math.max(least(), Math.min(96, eye.tz)); eye.tx = Math.max(0, Math.min(W, eye.tx)); eye.ty = Math.max(0, Math.min(H, eye.ty))
 }
@@ -313,6 +313,7 @@ const news = (id, x = -1, y = -1) => {
   setTimeout(() => b.remove(), 9000)
 }
 const readEvents = () => {
+  if (!started) return
   const n = get('event_count') >>> 0, ring = view(Uint32Array, C + AT.events, 32)
   if (n - seen > 32 || n < seen) seen = Math.max(0, n - 32)
   for (; seen < n; seen++) {
@@ -338,7 +339,7 @@ const setSpeed = (s) => {
 }
 const before = new Map()
 const advance = (dt) => {
-  if (!speed || !$('panel').hidden) return
+  if (!speed || (started && !$('panel').hidden)) return
   owed = Math.min(owed + dt * SPEEDS[speed], SPEEDS[speed] * .1)
   const each = Math.max(1, Math.round(SPEEDS[speed] / 16)), t0 = performance.now()
   let n = Math.floor(owed)
@@ -365,7 +366,7 @@ const draw = (now) => {
   const blink = now % 1200 < 600
   if (changed || blink !== draw.blink) { paintTown(blink); draw.blink = blink; if (changed) paintVeil(); changed = false }
   const k = eye.z * ratio / 16
-  pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = '#0d0f17'; pen.fillRect(0, 0, w, h)
+  pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = started ? '#0d0f17' : '#6666e6'; pen.fillRect(0, 0, w, h)
   pen.imageSmoothingEnabled = k < 1; pen.imageSmoothingQuality = 'low'
   pen.setTransform(k, 0, 0, k, Math.round(w / 2 - (eye.x + shake * (Math.random() - .5)) * 16 * k), Math.round(h / 2 - (eye.y + shake * (Math.random() - .5)) * 16 * k))
   pen.drawImage(town, 0, 0)
@@ -434,7 +435,7 @@ const status = () => {
 
 const panel = (html, wide) => {
   const p = $('panel')
-  p.innerHTML = `<div class="box" role="dialog" aria-modal="true"${wide ? ` style="width:min(${wide}px,100%)"` : ''}>${html}</div>`; p.hidden = false
+  p.innerHTML = `<div class="box" role="dialog" aria-modal="true"${wide ? ` style="width:min(${wide}px,100%)"` : ''}>${html}</div>`; p.className = ''; p.hidden = false
   p.querySelectorAll('[data-do]').forEach((b) => (b.onclick = () => ACTIONS[b.dataset.do](b.dataset.with, b)))
   p.querySelector('button,input')?.focus({ preventScroll: true })
 }
@@ -444,11 +445,22 @@ const button = (what, label, extra = '', kind = '') => `<button class="b ${kind}
 const safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`)
 let started = false, seed = 0, level = 0
 
-const title = () => panel(`<h1>BloodCity</h1><p class="lead">${L('The city game of 1989, whole, in one small page.', 'El juego de ciudades de 1989, entero, en una página pequeña.')}</p>
+// The first picture: a city whose blocks write its name, with an airport that works
+const poster = () => {
+  zero(C); flag('disasters', 0); set('funds', 1e6)
+  const m = map().fill(4), block = (x, y, first) => { for (let i = 0; i < 25; i++) { const c = (x - 1 + i % 5) * H + y - 1 + (i / 5 | 0); if (m[c] === 4) m[c] = 37 } for (let i = 0; i < 9; i++) m[(x + i % 3) * H + y + (i / 3 | 0)] = first + i }
+  const FONT = { B: 'e9e9e', L: '8888f', O: '69996', D: 'e999e', C: '78887', I: 'e444e', T: 'f4444', Y: '99711' }
+  ;['BLOOD', 'CITY'].forEach((word, k) => [...word].forEach((a, i) => [...FONT[a]].forEach((row, y) => {
+    for (let x = 0; x < 4; x++) if (parseInt(row, 16) >> (3 - x) & 1) block(24 + k * 7 + i * 15 + x * 3, 22 + k * 19 + y * 3, k ? 432 + 9 * (Math.random() * 20 | 0) : 261 + 9 * (Math.random() * 16 | 0))
+  })))
+  for (const [n, x, y] of [[13, 46, 78], [15, 50, 78], [15, 56, 78], [12, 62, 78]]) { for (let i = 0; i < 36; i++) m[(x - 1 + i % 6) * H + 77 + (i / 6 | 0)] = 0; E.city_drag(C, n, x, y, x, y) }
+  lookAt(60, 47, Math.min(innerWidth / 80, innerHeight / 72)); Object.assign(eye, { x: eye.tx, y: eye.ty, z: eye.tz }); changed = true
+}
+const title = () => { panel(`<h1>BloodCity</h1><p class="lead">${L('The city game of 1989, whole, in one small page.', 'El juego de ciudades de 1989, entero, en una página pequeña.')}</p>
   <div class="row">${localStorage.bloodcity ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodcity ? '' : 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}</div>
   ${started ? `<div class="row">${button('budget', L('Budget', 'Presupuesto'))}${button('people', L('Opinion', 'Opinión'))}${button('graphs', L('Graphs', 'Gráficas'))}${button('disasters', L('Disasters', 'Desastres'))}</div>
   <div class="row">${button('save', L('Save a file', 'Guardar archivo'))}${button('link', L('Copy a link to this city', 'Copiar enlace a esta ciudad'))}${button('quiet', quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí'))}${button('close', L('Back to the city', 'Volver a la ciudad'))}</div>` : ''}
-  <p>${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. GPL-3.0-or-later. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. GPL-3.0-or-later. Sin relación con Electronic Arts.')}</p>`)
+  <p>${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. GPL-3.0-or-later. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. GPL-3.0-or-later. Sin relación con Electronic Arts.')}</p>`); $('panel').className = started ? '' : 'intro' }
 const fresh = () => {
   seed = (Math.random() * 1e6) | 0
   panel(`<h2>${L('New city', 'Ciudad nueva')}</h2><canvas id="land" width="120" height="100"></canvas>
@@ -560,7 +572,7 @@ for (const t of TOOLS) {
 }
 $('menu').textContent = 'BLOODCITY'; $('menu').onclick = title; $('rci').onclick = budget; $('rci').title = L('What the city wants: homes, shops, industry', 'Lo que pide la ciudad: viviendas, comercios, industria')
 text('lDate', L('Date', 'Fecha')); text('lFunds', L('Funds', 'Fondos')); text('lPop', L('Population', 'Población'))
-const fit = () => { ratio = Math.min(devicePixelRatio || 1, 2); limit() }
+const fit = () => { ratio = Math.min(devicePixelRatio || 1, 2); limit(); if (!started) lookAt(60, 47, Math.min(innerWidth / 80, innerHeight / 72)) }
 onresize = fit; fit()
 
 let then = performance.now(), slow = 0, stored = then
@@ -578,7 +590,7 @@ const loop = (now) => {
   requestAnimationFrame(loop)
 }
 addEventListener('visibilitychange', () => { if (document.hidden) keep() })
-zero(C); E.city_generate(C, 7, 0); choose(TOOLS[0]); setSpeed(1)
+poster(); choose(TOOLS[0]); setSpeed(1)
 const shared = location.hash.slice(1).match(/^(.*?)=(.+)$/)
 if (shared) unpack(shared[2]).then((f) => { load(f, decodeURIComponent(shared[1])); history.replaceState(0, '', location.pathname) }).catch(title)
 else title()
