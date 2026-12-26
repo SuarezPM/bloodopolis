@@ -21,3 +21,5 @@ Times are local (-03). Differences are what the comparison with the original fou
 - The zoom from the country to a street first stopped for 351 ms, while it painted near cities; painting in parts brought the longest gap to 73.6 ms (`check/zoom.mjs`).
 - The owner chose the name Bloodopolis; engine, page and texts renamed.
 - Mayors as sealed modules: a package without capabilities, no imports, a copy of the city to look at, orders to give back, and `@budget(max_steps)` around it. A mayor that needs the network and one that provides the host were refused by the compiler; an endless loop was stopped after about 7 ms; the planner as an outside module makes the same cities as inside the native engine (5 of 5).
+- One hour of the page at top speed (a version from before the country, without the limit of 4 years a second): 495,276 game years, no error.
+- Sonnet wrote eight mayors from the one-page brief in about 9.5 minutes and 114,401 tokens; all of them govern thirty years without being stopped. The nuclear believer has 110,600 people on average where our first mayor has 66,220.
