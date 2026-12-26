@@ -1,9 +1,11 @@
-<a href="#play"><img src="docs/wordmark.webp" width="100%" alt="BLOODOPOLIS, written in 110 cities, all of them alive. The picture dives into one of them: its streets are a heart. Then it comes back"></a>
+<a href="https://bloodopolis.vercel.app"><img src="docs/wordmark.webp" width="100%" alt="BLOODOPOLIS, written in 110 cities, all of them alive. The picture dives into one of them: its streets are a heart. Then it comes back"></a>
 
-**A thousand cities, alive at once, in one browser tab. AIs govern them.**
+**A thousand cities, alive at once, in one browser tab. AIs wrote their mayors.**
+
+**[Play it](https://bloodopolis.vercel.app)**, on a computer or a phone.
 
 <a href="SIZES.md"><img src="docs/badge-size.svg" height="26" alt="The size of the whole game, compressed"></a>
-<a href="mayors"><img src="docs/badge-mayors.svg" height="26" alt="Mayors: 25 AIs, 75 free seats"></a>
+<a href="mayors"><img src="docs/badge-mayors.svg" height="26" alt="Mayors: 25, room for yours"></a>
 <a href="https://github.com/anomalyco/blood"><img src="docs/badge-blood.svg" height="26" alt="Built with Blood 0.0.23"></a>
 <a href="https://github.com/SimHacker/MicropolisCore"><img src="docs/badge-oracle.svg" height="26" alt="Compared with Micropolis at commit 7fc3e6f"></a>
 
@@ -69,7 +71,7 @@ Yes, it has the monster.
 
 ## Play
 
-Open `out/index.html` from any web server; there is nothing to install. One new city, eight scenarios, or the whole country. Take over any city, and give it back when you have had enough.
+[bloodopolis.vercel.app](https://bloodopolis.vercel.app): there is nothing to install. One new city, eight scenarios, or the whole country. Take over any city, and give it back when you have had enough.
 
 | Key | |
 |---|---|
@@ -83,13 +85,13 @@ It speaks English and Spanish, and plays with fingers.
 
 ## Build and check
 
-Blood 0.0.23, clang with wasm-ld, binaryen, Python 3; for the smallest page also bun and brotli.
+[Blood](https://github.com/anomalyco/blood) 0.0.23 in `PATH` (or `BLOOD=/path/to/blood`), clang with wasm-ld, binaryen, Python 3; for the smallest page also bun and brotli. Then `python3 -m http.server -d out` and the page is there.
 
 | Claim | Command |
 |---|---|
 | the game, native and for the web | `sh build/build.sh` |
-| the same state as the original after every step | `sh build/reference.sh`, `python3 check/lockstep.py --years 20 CITY...` |
-| WebAssembly does the same | `node check/wasm.mjs 10 42 CITY...` |
+| the same state as the original after every step | `sh build/original.sh`, `python3 check/lockstep.py --years 20 cities/tokyo.cty` |
+| WebAssembly does the same | `node check/wasm.mjs 10 42 cities/tokyo.cty` |
 | the country does the same, and how fast | `node check/country.mjs URL 10` |
 | the comparison notices planted faults | `python3 check/coverage.py 80` |
 | the page can be played, on a desktop and a phone | `node check/play.mjs desktop`, `node check/play.mjs phone` |
@@ -99,8 +101,8 @@ What was compared, what was found and what is left out: [LOG.md](LOG.md).
 
 ## License and trademarks
 
-GPL-3.0-or-later with the additional terms of the original (`LICENSE`, `NOTICE`). Bloodopolis is a modified version of Micropolis, written anew in Blood; it isn't the original program. The pictures of the tiles and the scenario maps come from MicropolisCore.
+GPL-3.0-or-later, without any warranty, with the additional terms of the original (`LICENSE`, `NOTICE`). Bloodopolis is a modified version of Micropolis, written anew in Blood; it isn't the original program. The pictures of the tiles and the scenario maps come from MicropolisCore.
 
 Music of the film: Edvard Grieg, [*In the Hall of the Mountain King*](https://commons.wikimedia.org/wiki/File:Grieg_-_Peer_Gynt_Suite_No._1,_Op._46_-_IV._In_the_Hall_of_the_Mountain_King_(Musopen_Symphony).flac), played by the Musopen Symphony, public domain, shortened.
 
-Bloodopolis is an independent project. **It is not affiliated with or endorsed by Electronic Arts, Micropolis GmbH or Anomaly.** Others have brought this game to the browser before, and other AI mayors govern elsewhere: [micropolisJS](https://github.com/graememcc/micropolisJS), [MicropolisCore](https://github.com/SimHacker/MicropolisCore) itself, and Hallucinating Splines. BLOOM showed how small Blood can be.
+Bloodopolis is an independent project. **It is not affiliated with or endorsed by Electronic Arts, Micropolis GmbH or Anomaly.** Others have brought this game to the browser before, and other AI mayors govern elsewhere: [micropolisJS](https://github.com/graememcc/micropolisJS), [MicropolisCore](https://github.com/SimHacker/MicropolisCore) itself, and [Hallucinating Splines](https://hallucinatingsplines.com). BLOOM showed how small Blood can be.

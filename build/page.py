@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CITIES = Path(os.environ.get("CITIES", ROOT.parent / "labdata/micropolis/core/content/micropolis/cities"))
+CITIES = ROOT / "cities"
 
 
 def text_of(data: bytes) -> str:
@@ -31,8 +31,8 @@ def main():
     page = page.replace("/*CSS*/", css).replace("<script>/*JS*/", '<script type="module">/*JS*/').replace("/*JS*/", js)
     (ROOT / "out/index.html").write_bytes(page.encode())
     (ROOT / "out/cities").mkdir(exist_ok=True)
-    for f in CITIES.glob("scenario_*.cty"):
-        shutil.copy(f, ROOT / "out/cities" / f.name.removeprefix("scenario_"))
+    for f in CITIES.glob("*.cty"):
+        shutil.copy(f, ROOT / "out/cities" / f.name)
 
 
 if __name__ == "__main__":

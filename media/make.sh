@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes every picture of the readme and the film, from the game itself.
 #   PLAYWRIGHT=... [CHROMIUM=...] sh media/make.sh WORK [film] [pictures]
-# Needs the build, out/mayors, the original engine (build/reference.sh), ffmpeg with libx264 and libwebp, and for the film
+# Needs the build, out/mayors, the original engine (build/original.sh), ffmpeg with libx264 and libwebp, and for the film
 # WORK/mountain-king.flac: Grieg, Peer Gynt Suite no. 1, IV, by the Musopen Symphony, public domain,
 #   https://commons.wikimedia.org/wiki/File:Grieg_-_Peer_Gynt_Suite_No._1,_Op._46_-_IV._In_the_Hall_of_the_Mountain_King_(Musopen_Symphony).flac
 #   sha256 1c1be6b3e0042ee031cee42a8d151b04c78bfccf3126c4de6271e7b2fdcb6937
@@ -21,7 +21,7 @@ case " $* " in *" film "*)
   ffmpeg -v error -y -i "$work/bloodopolis-large.mp4" -filter_complex "$f[v0][v1][v2][v3][v4][v5]concat=n=6:v=1,fps=11,scale=960:-1[v]" -map "[v]" -c:v libwebp_anim -q:v 42 -compression_level 6 -loop 0 docs/film.webp ;;
 esac
 case " $* " in *" pictures "*)
-  mkdir -p labdata; Q=40 shoot wordmark docs/wordmark.webp & Q=42 WIDTH=1000 shoot strips docs/1989-or-blood.webp & Q=40 WIDTH=1000 shoot lands docs/same-land.webp & Q=42 WIDTH=1000 shoot monster docs/monster.webp & wait
+  Q=40 shoot wordmark docs/wordmark.webp & Q=42 WIDTH=1000 shoot strips docs/1989-or-blood.webp & Q=40 WIDTH=1000 shoot lands docs/same-land.webp & Q=42 WIDTH=1000 shoot monster docs/monster.webp & wait
   node media/card.mjs "$work/card.png"; magick "$work/card.png" -colors 200 docs/social-card.png; python3 media/badges.py ;;
 esac
 ls -l docs

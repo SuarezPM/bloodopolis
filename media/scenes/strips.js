@@ -5,8 +5,8 @@ export const W = 1280, H = 560, FPS = 12, LENGTH = 96
 const STEP = 32, Z = 16
 let ours, theirs, maps
 export const setup = async () => {
-  ours = await Town.open({ seed: 1000000000, city: '/labdata/kyoto.cty' }); ours.set('next_random', 42)
-  theirs = await Town.open({ seed: 1000000000, city: '/labdata/kyoto.cty' })
+  ours = await Town.open({ seed: 1000000000, city: '/out/original/core/content/micropolis/cities/kyoto.cty' }); ours.set('next_random', 42)
+  theirs = await Town.open({ seed: 1000000000, city: '/out/original/core/content/micropolis/cities/kyoto.cty' })
   maps = new Uint16Array(await (await fetch('/out/kyoto.maps')).arrayBuffer())
 }
 export const draw = (g, n) => {

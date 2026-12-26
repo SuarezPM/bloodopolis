@@ -38,4 +38,4 @@ if __name__ == "__main__":
     badge("size", "the whole game", f"{-(-size // 1000)} KB")
     badge("blood", "built with", "Blood 0.0.23")
     badge("oracle", "compared with", "Micropolis 7fc3e6f")
-    badge("mayors", "mayors", f"{mayors} AIs, {100 - mayors} free seats")
+    badge("mayors", "mayors", f"{mayors}, room for yours")

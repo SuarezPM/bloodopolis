@@ -1,0 +1,24 @@
+diff -ru a/evaluate.cpp b/evaluate.cpp
+--- a/evaluate.cpp	2026-12-24 19:25:09.970914643 -0300
++++ b/evaluate.cpp	2026-12-24 19:25:09.972679500 -0300
+@@ -111,7 +111,7 @@
+ {
+     //printf("cityEvaluation totalPop %d\n", totalPop);
+     if (totalPop > 0) {
+-        short problemTable[PROBNUM]; // Score for each problem, higher the more severe the problem is.
++        short problemTable[PROBNUM + 1] = {0}; // Score for each problem, higher the more severe the problem is.
+         for (int z = 0; z < PROBNUM; z++) {
+             problemTable[z] = 0;
+         }
+diff -ru a/micropolis.h b/micropolis.h
+--- a/micropolis.h	2026-12-24 19:25:09.971110225 -0300
++++ b/micropolis.h	2026-12-24 19:25:09.972468749 -0300
+@@ -1575,7 +1575,7 @@
+      * The number of votes for each problem.
+      * @see CityVotingProblems
+      */
+-    short problemVotes[PROBNUM];
++    short problemVotes[PROBNUM + 1];
+ 
+     /**
+      * Order of taken problems.

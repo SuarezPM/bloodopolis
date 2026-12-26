@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BLOOD = Path(os.environ.get("BLOOD", ROOT.parent / "toolchain/0.0.23/blood")).resolve()
+BLOOD = Path(shutil.which(os.environ.get("BLOOD", "blood")) or sys.exit("blood 0.0.23 is not in PATH; or set BLOOD")).resolve()
 OUT = ROOT / "out/mayors"
 STEPS = 20_000_000
 GATE = f'''namespace gate

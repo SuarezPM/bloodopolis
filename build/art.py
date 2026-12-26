@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ART = Path(os.environ.get("ART", ROOT.parent / "labdata/micropolis/art"))
+ART = Path(os.environ["ART"])
 TILES = 956  # behind them lie seven more churches; the page shows the one of 1989 for them
 SPRITES = [("train", 32, 5), ("chopper", 32, 8), ("plane", 48, 11), ("ship", 48, 8), ("monster", 48, 16), ("tornado", 48, 3), ("explode", 48, 6)]
 

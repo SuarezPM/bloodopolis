@@ -16,7 +16,7 @@ from pathlib import Path
 import players
 
 HERE = Path(__file__).resolve().parent
-REFERENCE = Path(os.environ.get("REFERENCE", HERE.parent.parent / "labdata/micropolis/reference"))
+REFERENCE = Path(os.environ.get("REFERENCE", HERE.parent / "out/original/reference"))
 
 
 class Case:
@@ -38,7 +38,7 @@ class Case:
     def original(self, steps: int, env: dict) -> list[str]:
         env = {**env, **({"SCENARIO": self.scenario} if self.scenario else {})}
         real = Path(self.city).is_file()
-        files = (["--ro-bind", self.city, "/city.cty"] if real else []) + (["--ro-bind", str(self.script), "/script"] if self.script else [])
+        files = (["--ro-bind", str(Path(self.city).resolve()), "/city.cty"] if real else []) + (["--ro-bind", str(self.script), "/script"] if self.script else [])
         return ["bwrap", "--unshare-all", "--die-with-parent", "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib",
                 "--symlink", "usr/lib64", "/lib64", "--dev", "/dev", *files, "--ro-bind", str(REFERENCE), "/reference",
                 *(x for k, v in env.items() for x in ("--setenv", k, v)), "--", "/reference", *self.args(steps),

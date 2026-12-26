@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Plants one fault after another in a copy of the port and tells which the comparison notices.   check/coverage.py [N]"""
+import os
 import re
 import shutil
 import subprocess
@@ -9,8 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BLOOD = ROOT.parent / "toolchain/0.0.23/blood"
-CITIES = ROOT.parent / "labdata/micropolis/core/content/micropolis/cities"
+BLOOD = Path(shutil.which(os.environ.get("BLOOD", "blood")))
+CITIES = ROOT / "out/original/core/content/micropolis/cities"
 CASES = [f"gen:{i}+{i}" for i in range(1, 7)] + [f"{f}+{i}" for i, f in enumerate(sorted(CITIES.glob("*.cty")), 101)]
 SKIP = {"main.blood", "state.blood", "web.blood", "package.blood", "tiles.blood", "city.blood"}
 

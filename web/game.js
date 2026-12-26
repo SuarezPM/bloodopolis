@@ -733,12 +733,12 @@ const place = () => {
   const g = sign.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(word, 0, 0, sign.width, sign.height)
   eye.x = eye.tx = 60 - (b.left + b.width / 2 - innerWidth / 2) / z; eye.y = eye.ty = 50 - (b.top + b.height / 2 - innerHeight / 2) / z; eye.z = eye.tz = z
 }
-const about = () => `<p class="fine">${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. <span>GPL-3.0-or-later</span>. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. <span>GPL-3.0-or-later</span>. Sin relación con Electronic Arts.')}${SOURCE ? ` <a href="${SOURCE}">${L('Source and how to write a mayor', 'Código y cómo escribir un alcalde')}</a>` : ''}</p>`
+const about = () => `<p class="fine">${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. <span>GPL-3.0-or-later</span>. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. <span>GPL-3.0-or-later</span>. Sin relación con Electronic Arts.')}${SOURCE ? ` <a href="${SOURCE}">${L('Source and how to write a mayor', 'Código y cómo escribir un alcalde')}</a> · <a href="NOTICE.txt">${L('Licence, no warranty', 'Licencia, sin garantía')}</a>` : ''}</p>`
 const title = () => {
   const kept = localStorage.bloodopolis && (!started || realm), first = `${kept ? button('resume', L('Continue', 'Continuar'), '', started ? '' : 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', kept || started ? '' : 'go')}${button('country', L('A country of 1,000 cities', 'Un país de 1.000 ciudades'))}`
   const more = `${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}${button('hire', L('Bring your mayor', 'Trae tu alcalde'))}`
   if (!started) {
-    panel(`<h1>Bloodopolis</h1><div id="word"></div><p class="lead">${L('The whole city game of 1989. Then a thousand at once, governed by AIs.', 'El juego de ciudades de 1989, entero. Y mil a la vez, gobernadas por IA.')}</p><div id="isle"><span id="live"></span></div><div class="first">${first}</div><div class="more">${more}</div>${about()}`)
+    panel(`<h1>Bloodopolis</h1><div id="word"></div><p class="lead">${L('The whole city game of 1989. Then a thousand at once, with mayors written by AIs.', 'El juego de ciudades de 1989, entero. Y mil a la vez, con alcaldes escritos por IA.')}</p><div id="isle"><span id="live"></span></div><div class="first">${first}</div><div class="more">${more}</div>${about()}`)
     $('panel').className = 'intro'; document.activeElement.blur(); status(); return place()
   }
   const own = !(realm && !realm.own)
