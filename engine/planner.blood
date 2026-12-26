@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 // The first mayor: a grid of streets that grows from the middle, block after block, as money and demand allow.
 // A block is 17 by 14 cells: a road above and one at its left, a wire beside that one, and four rows of zones with a road

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the port and the original engine side by side and compares the whole state after every step.
 
-    check/lockstep.py --years 20 [--animate] [--seed 42] [--port ./out/bloodcity] CASE...
+    check/lockstep.py --years 20 [--animate] [--seed 42] [--port ./out/bloodopolis] CASE...
 
 A case is CITY[@SCENARIO][+PLAYER]: a file, `new` or `gen:SEED`; a scenario's number; the seed of a scripted player.
 For the first step that differs it prints the parts of the state that differ. The original runs in a sandbox without a network."""
@@ -79,7 +79,7 @@ def main() -> int:
     ap.add_argument("--years", type=float, default=1)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--animate", action="store_true")
-    ap.add_argument("--port", default=str(HERE.parent / "out/bloodcity"))
+    ap.add_argument("--port", default=str(HERE.parent / "out/bloodopolis"))
     ap.add_argument("--workers", type=int, default=6)
     a = ap.parse_args()
     wrong = states = 0

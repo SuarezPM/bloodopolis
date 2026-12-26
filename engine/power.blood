@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 
 fn City.conducts(c: City, x: i32, y: i32) -> bool {

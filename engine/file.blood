@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 // Starting, loading and saving. The file is the original's: 3,120 bytes of history and 24,000 of map, high byte first.
 

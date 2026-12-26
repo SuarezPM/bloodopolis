@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 /// The next picture of an animated tile, as a rule instead of the original's table of 1,024 numbers.
 pub fn next_tile(t: i32) -> i32 {

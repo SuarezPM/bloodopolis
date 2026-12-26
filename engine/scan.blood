@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 fn City.smooth_stations(mut c: City, fire: bool) {
     let old = if fire { c.fire_station } else { c.police_station }

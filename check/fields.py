@@ -135,7 +135,7 @@ dir dir
 newDir new_dir
 step step
 flag flag'''.splitlines()]
-BLOOD_HEAD = r'''namespace bloodcity
+BLOOD_HEAD = r'''namespace bloodopolis
 
 // The state as numbers with names, in the same order as check/reference.cpp. Made by check/fields.py.
 

@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 // The tiles of the map. The low 10 bits of a cell are the tile, the high 6 bits say what it is.
 

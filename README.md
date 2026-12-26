@@ -1,4 +1,4 @@
-# BloodCity
+# Bloodopolis
 
 **The city game of 1989, whole, in one small page.** Written in [Blood](https://github.com/anomalyco/blood) by an AI agent.
 
@@ -25,4 +25,4 @@ Needs Blood 0.0.23, clang with wasm-ld, binaryen, Python 3; for the smallest pag
 
 ## Licence
 
-GPL-3.0-or-later with the additional terms of the original: see `LICENSE` and `NOTICE`. BloodCity is a modified version, not the original program, and has no connection with Electronic Arts. The pictures and the scenario maps come from MicropolisCore at the commit named in `NOTICE`.
+GPL-3.0-or-later with the additional terms of the original: see `LICENSE` and `NOTICE`. Bloodopolis is a modified version, not the original program, and has no connection with Electronic Arts. The pictures and the scenario maps come from MicropolisCore at the commit named in `NOTICE`.

@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 pub const MESSAGE_NOT_ENOUGH_POWER: i32 = 40
 pub const MESSAGE_NO_MONEY: i32 = 29

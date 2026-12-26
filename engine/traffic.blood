@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 pub const TO_COM: u64 = 0
 pub const TO_IND: u64 = 1

@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 /// One tick: a sixteenth of the work of the simulation, then everything that moves.
 pub fn City.tick(mut c: City) {

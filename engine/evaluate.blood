@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 pub const NO_PROBLEM: i32 = 7
 

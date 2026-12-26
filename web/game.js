@@ -435,7 +435,7 @@ onblur = () => held.clear()
 
 // Sound, made here from noise and waves
 
-let audio = null, quiet = localStorage.bloodcityQuiet === '1'
+let audio = null, quiet = localStorage.bloodopolisQuiet === '1'
 const wake = () => { if (!audio) try { audio = new AudioContext() } catch { quiet = true } audio?.resume() }
 const tone = (type, from, to, long, loud, wait = 0) => {
   const t = audio.currentTime + wait, o = audio.createOscillator(), g = audio.createGain()
@@ -590,7 +590,7 @@ const miniMap = () => {
   $('mini').onpointerdown = (e) => { $('mini').setPointerCapture(e.pointerId); go(e) }
   $('mini').onpointermove = go
 }
-let cityName = 'BloodCity'
+let cityName = 'Bloodopolis'
 const status = () => {
   if (realm) {
     const c = realm.own
@@ -638,15 +638,15 @@ let started = false, seed = 0, level = 0
 const poster = () => {
   zero(C); flag('disasters', 0); set('funds', 1e6)
   const m = map().fill(4), block = (x, y, first) => { for (let i = 0; i < 25; i++) { const c = (x - 1 + i % 5) * H + y - 1 + (i / 5 | 0); if (m[c] === 4) m[c] = 37 } for (let i = 0; i < 9; i++) m[(x + i % 3) * H + y + (i / 3 | 0)] = first + i }
-  const FONT = { B: 'e9e9e', L: '8888f', O: '69996', D: 'e999e', C: '78887', I: 'e444e', T: 'f4444', Y: '99711' }
-  ;['BLOOD', 'CITY'].forEach((word, k) => [...word].forEach((a, i) => [...FONT[a]].forEach((row, y) => {
-    for (let x = 0; x < 4; x++) if (parseInt(row, 16) >> (3 - x) & 1) block(24 + k * 7 + i * 15 + x * 3, 22 + k * 19 + y * 3, k ? 432 + 9 * (Math.random() * 20 | 0) : 261 + 9 * (Math.random() * 16 | 0))
+  const FONT = { B: 'e9e9e', L: '8888f', O: '69996', D: 'e999e', I: 'e444e', P: 'e9e88', S: '7861e' }
+  ;['BLOOD', 'OPOLIS'].forEach((word, k) => [...word].forEach((a, i) => [...FONT[a]].forEach((row, y) => {
+    for (let x = 0; x < 4; x++) if (parseInt(row, 16) >> (3 - x) & 1) block(24 - k * 8 + i * 15 + x * 3, 22 + k * 19 + y * 3, k ? 432 + 9 * (Math.random() * 20 | 0) : 261 + 9 * (Math.random() * 16 | 0))
   })))
   for (const [n, x, y] of [[13, 46, 78], [15, 50, 78], [15, 56, 78], [12, 62, 78]]) { for (let i = 0; i < 36; i++) m[(x - 1 + i % 6) * H + 77 + (i / 6 | 0)] = 0; E.city_drag(C, n, x, y, x, y) }
-  lookAt(60, 47, Math.min(innerWidth / 80, innerHeight / 72)); Object.assign(eye, { x: eye.tx, y: eye.ty, z: eye.tz }); changed = true
+  lookAt(60, 47, Math.min(innerWidth / 94, innerHeight / 72)); Object.assign(eye, { x: eye.tx, y: eye.ty, z: eye.tz }); changed = true
 }
-const title = () => { panel(`<h1>BloodCity</h1><p class="lead">${L('The city game of 1989, whole, in one small page.', 'El juego de ciudades de 1989, entero, en una página pequeña.')}</p>
-  <div class="row">${localStorage.bloodcity ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodcity ? '' : 'go')}${button('country', L('A country of 1,000 cities', 'Un país de 1.000 ciudades'), '', 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}</div>
+const title = () => { panel(`<h1>Bloodopolis</h1><p class="lead">${L('The city game of 1989, whole, in one small page.', 'El juego de ciudades de 1989, entero, en una página pequeña.')}</p>
+  <div class="row">${localStorage.bloodopolis ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodopolis ? '' : 'go')}${button('country', L('A country of 1,000 cities', 'Un país de 1.000 ciudades'), '', 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}</div>
   ${started && !(realm && !realm.own) ? `<div class="row">${realm ? button('leave', L('Give the city back', 'Devolver la ciudad')) : ''}${button('budget', L('Budget', 'Presupuesto'))}${button('people', L('Opinion', 'Opinión'))}${button('graphs', L('Graphs', 'Gráficas'))}${button('disasters', L('Disasters', 'Desastres'))}</div>
   <div class="row">${button('save', L('Save a file', 'Guardar archivo'))}${button('link', L('Copy a link to this city', 'Copiar enlace a esta ciudad'))}${button('quiet', quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí'))}${button('close', L('Back to the city', 'Volver a la ciudad'))}</div>` : ''}
   <p>${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. GPL-3.0-or-later. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. GPL-3.0-or-later. Sin relación con Electronic Arts.')}</p>`); $('panel').className = started ? '' : 'intro' }
@@ -721,7 +721,7 @@ const load = (file, name, scenario = 0) => {
   if (file.length < FILE) return say(L('This is no city file.', 'Este archivo no es una ciudad.'))
   view(Uint8Array, BUFFER, FILE).set(file.subarray(0, FILE)); zero(C); E.city_load(C, scenario, BUFFER, FILE); begin(name)
 }
-const keep = async () => { if (started && !realm) try { localStorage.bloodcity = JSON.stringify([SIZE, cityName, await pack(view(Uint8Array, C, SIZE).slice())]) } catch { /* no room */ } }
+const keep = async () => { if (started && !realm) try { localStorage.bloodopolis = JSON.stringify([SIZE, cityName, await pack(view(Uint8Array, C, SIZE).slice())]) } catch { /* no room */ } }
 const picker = document.createElement('input')
 picker.type = 'file'; picker.accept = '.cty'
 picker.onchange = async () => { const f = picker.files[0]; if (f) load(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.\w+$/, '')); picker.value = '' }
@@ -731,8 +731,8 @@ const ACTIONS = {
   leave: () => { giveBack(); mode(); lookAt(eye.tx, eye.ty, 1.6) },
   title, fresh, budget, people, graphs, close, go: () => { close(); setSpeed(lastSpeed) },
   level: (i, b) => { level = +i; for (const o of $('levels').children) o.classList.toggle('on', o === b); land() }, other: () => { seed = (Math.random() * 1e6) | 0; land() },
-  found: () => { const name = $('called').value.trim() || 'BloodCity'; zero(C); E.city_generate(C, seed, level); begin(name); news(45) },
-  resume: async () => { try { const [size, name, data] = JSON.parse(localStorage.bloodcity); if (size !== SIZE) throw 0; view(Uint8Array, C, SIZE).set(await unpack(data)); begin(name) } catch { delete localStorage.bloodcity; fresh() } },
+  found: () => { const name = $('called').value.trim() || 'Bloodopolis'; zero(C); E.city_generate(C, seed, level); begin(name); news(45) },
+  resume: async () => { try { const [size, name, data] = JSON.parse(localStorage.bloodopolis); if (size !== SIZE) throw 0; view(Uint8Array, C, SIZE).set(await unpack(data)); begin(name) } catch { delete localStorage.bloodopolis; fresh() } },
   scenarios: () => panel(`<h2>${L('Scenarios', 'Escenarios')}</h2><div class="grid">${SCENARIOS.map(([n, y, t], i) => `<button class="card" data-do="scenario" data-with="${i}"><b>${n}, ${y}</b><span>${t}</span></button>`).join('')}</div><div class="row">${button('title', L('Back', 'Volver'))}</div>`, 860),
   scenario: async (i) => { try { load(new Uint8Array(await (await fetch(`cities/${SCENARIO_FILES[i]}.cty`)).arrayBuffer()), SCENARIOS[i][0], +i + 1) } catch { say(L('The scenario could not be loaded.', 'No se pudo cargar el escenario.')) } },
   open: () => picker.click(), auto: (_, b) => b.classList.toggle('on', flag('auto_budget', flag('auto_budget') ? 0 : 1)),
@@ -740,7 +740,7 @@ const ACTIONS = {
   disaster: (i) => { E.city_disaster(C, +i); changed = true; close(); readEvents() }, chance: (_, b) => b.classList.toggle('on', flag('disasters', flag('disasters') ? 0 : 1)),
   save: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([saved()])); a.download = cityName.replace(/[^\p{L}\d]+/gu, '_') + '.cty'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) },
   link: async () => { const u = `${location.href.split('#')[0]}#${encodeURIComponent(cityName)}=${await pack(saved())}`; try { await navigator.clipboard.writeText(u); close(); say(L('Link copied.', 'Enlace copiado.')) } catch { prompt('Link', u) } },
-  quiet: (_, b) => { quiet = !quiet; localStorage.bloodcityQuiet = quiet ? '1' : ''; wake(); b.textContent = quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí') },
+  quiet: (_, b) => { quiet = !quiet; localStorage.bloodopolisQuiet = quiet ? '1' : ''; wake(); b.textContent = quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí') },
 }
 
 // The page
@@ -763,9 +763,9 @@ for (const t of TOOLS) {
 }
 $('hereGo').textContent = L('Govern this city', 'Gobernar esta ciudad'); $('hereGo').onclick = () => realm?.here && takeOver(realm.here.id)
 $('hereIn').textContent = L('Come closer', 'Acercarse'); $('hereIn').onclick = () => realm?.here && flyTo(realm.here, 14)
-$('menu').textContent = 'BLOODCITY'; $('menu').onclick = title; $('rci').onclick = budget; $('rci').title = L('What the city wants: homes, shops, industry', 'Lo que pide la ciudad: viviendas, comercios, industria')
+$('menu').textContent = 'BLOODOPOLIS'; $('menu').onclick = title; $('rci').onclick = budget; $('rci').title = L('What the city wants: homes, shops, industry', 'Lo que pide la ciudad: viviendas, comercios, industria')
 text('lDate', L('Date', 'Fecha')); text('lFunds', L('Funds', 'Fondos')); text('lPop', L('Population', 'Población'))
-const fit = () => { ratio = Math.min(devicePixelRatio || 1, 2); limit(); if (!started) lookAt(60, 47, Math.min(innerWidth / 80, innerHeight / 72)) }
+const fit = () => { ratio = Math.min(devicePixelRatio || 1, 2); limit(); if (!started) lookAt(60, 47, Math.min(innerWidth / 94, innerHeight / 72)) }
 onresize = fit; fit()
 
 let then = performance.now(), slow = 0, stored = then

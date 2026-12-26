@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 const ROAD_COST: [f32; 3] = [0.7, 0.9, 1.2]
 const TAX_YIELD: [f32; 3] = [1.4, 1.2, 0.8]

@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 // The player's tools. A tool changes the map at once and writes down what was there; if it fails or
 // costs more than there is, everything is put back.

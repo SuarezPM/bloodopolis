@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 const CHANCE: [i32; 3] = [480, 240, 60]
 

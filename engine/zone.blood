@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 pub fn City.do_zone(mut c: City, x: i32, y: i32) {
     let powered = c.set_zone_power(x, y)

@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 // A whole city in one flat struct without pointers: copying its bytes copies the city.
 // Maps are stored column by column, as in the original: cell (x, y) is at x * height + y.

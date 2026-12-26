@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 // Everything that moves. The list runs from the newest to the oldest, as in the original.
 // The original also has a bus, but nothing ever starts it; it is left out.

@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 // The table of the original, animate.cpp.
 const NEXT: [i32; 1024] = [

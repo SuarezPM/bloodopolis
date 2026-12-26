@@ -1,6 +1,6 @@
 Package {
-    name: "bloodcity"
+    name: "bloodopolis"
     version: "0.1.0"
-    entry: "bloodcity.main"
+    entry: "bloodopolis.main"
     ffi: Ffi { symbols: ["city_*"] }
 }

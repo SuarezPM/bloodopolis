@@ -4,7 +4,7 @@ import { createRequire } from 'module'
 import { spawnSync } from 'child_process'
 import { readFileSync } from 'fs'
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright-core')
-const [url, years = 5, some = 10] = process.argv.slice(2), native = new URL('../out/bloodcity', import.meta.url).pathname
+const [url, years = 5, some = 10] = process.argv.slice(2), native = new URL('../out/bloodopolis', import.meta.url).pathname
 const b = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}), p = await b.newPage({ viewport: { width: 1280, height: 800 } }), errors = []
 p.on('pageerror', (e) => errors.push(String(e)))
 await p.goto(url); await p.locator('[data-do=country]').click()

@@ -1,4 +1,4 @@
-namespace bloodcity
+namespace bloodopolis
 
 // What the page calls. The page owns the memory: a city is `SIZE` zeroed bytes (out/layout.mjs), aligned to 4.
 // The page reads the fields where they lie, and writes the simple ones (tax, speed) there too.
