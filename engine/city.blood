@@ -66,6 +66,9 @@ pub struct City {
     pub votes: [i32; 11]
     pub problems: [i32; 4]
     pub events: [u32; 32]
+    pub undo: [u16; 640]
+    pub undo_top: i32
+    pub bill: i32
 
     pub funds: i32
     pub city_time: i32

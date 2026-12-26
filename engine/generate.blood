@@ -1,0 +1,204 @@
+namespace bloodcity
+
+// New land: rivers, lakes and woods from a number. The original's settings for more or fewer of them aren't here.
+
+pub fn is_tree(v: i32) -> bool { v & LOMASK >= WOODS_LOW && v & LOMASK <= WOODS_HIGH }
+
+/// A new city on new land. The same number gives the same land.
+pub fn City.generate(mut c: City, seed: i32) {
+    c.generate_map(seed)
+    c.scenario = 0
+    c.city_time = 0
+    c.init_load = 2
+    c.do_initial_eval = false
+    c.reset()
+    c.init_sim()
+    c.update_date()
+}
+
+fn City.generate_map(mut c: City, seed: i32) {
+    c.next_random = seed.to_u32()
+    if c.random(100) < 10 {
+        c.make_island()
+    } else {
+        for v in mut c.map { v = 0 }
+        let x = 40 + c.random(W - 80)
+        let y = 33 + c.random(H - 67)
+        let dir = c.random(3) * 2
+        let _ = c.river(x, y, dir, dir, 9)
+        dir = (dir + 4) & 7
+        let last = c.river(x, y, dir, dir, 9)
+        let _ = c.river(x, y, c.random(3) * 2, last, 6)
+        let lakes = c.random(10)
+        while lakes > 0 {
+            c.make_lake(c.random(W - 21) + 10, c.random(H - 20) + 10)
+            lakes -= 1
+        }
+    }
+    c.smooth_river()
+    let woods = c.random(100) + 50
+    for _ in 0i32..woods {
+        let x = c.random(W - 1)
+        let y = c.random(H - 1)
+        c.make_wood(x, y)
+    }
+    c.smooth_trees()
+    c.smooth_trees()
+}
+
+fn City.small_random(mut c: City, range: i32) -> i32 {
+    let a = c.random(range)
+    min(a, c.random(range))
+}
+
+fn City.make_island(mut c: City) {
+    for x in 0i32..W {
+        for y in 0i32..H {
+            c.put(x, y, if x < 5 || x >= W - 5 || y < 5 || y >= H - 5 { RIVER } else { DIRT })
+        }
+    }
+    let x = 0i32
+    while x < W - 5 {
+        c.plop(x, c.small_random(18), 9)
+        c.plop(x, H - 10 - c.small_random(18), 9)
+        c.plop(x, 0, 6)
+        c.plop(x, H - 6, 6)
+        x += 2
+    }
+    let y = 0i32
+    while y < H - 5 {
+        c.plop(c.small_random(18), y, 9)
+        c.plop(W - 10 - c.small_random(18), y, 9)
+        c.plop(0, y, 6)
+        c.plop(W - 6, y, 6)
+        y += 2
+    }
+}
+
+fn City.make_lake(mut c: City, x: i32, y: i32) {
+    let plops = c.random(12) + 2
+    while plops > 0 {
+        let xx = x + c.random(12) - 6
+        let yy = y + c.random(12) - 6
+        c.plop(xx, yy, if c.random(4) != 0 { 6 } else { 9 })
+        plops -= 1
+    }
+}
+
+/// A round piece of water, 9 or 6 cells wide.
+fn City.plop(mut c: City, x: i32, y: i32, size: i32) {
+    let half = size / 2
+    for j in 0i32..size {
+        // the corners that are cut off: 3, 2, 1 or 2, 1 cells
+        let cut = max(0, max(size / 3 - j, size / 3 - (size - 1 - j)))
+        for i in cut..size - cut {
+            let edge = i == cut || i == size - 1 - cut || j == 0 || j == size - 1
+            c.put_water(x + i, y + j, if edge { REDGE } else if size == 9 && i == half && j == half { CHANNEL } else { RIVER })
+        }
+    }
+}
+
+fn City.put_water(mut c: City, x: i32, y: i32, v: i32) {
+    if !on_map(x, y) { return }
+    let t = c.tile(x, y)
+    if t == CHANNEL || (t == RIVER && v != CHANNEL) { return }
+    c.put(x, y, v)
+}
+
+const DIR_X: [i32; 8] = [0, 1, 1, 1, 0, -1, -1, -1]
+const DIR_Y: [i32; 8] = [-1, -1, 0, 1, 1, 1, 0, -1]
+
+/// One step in one of 8 directions, with the original's ways at the border: north-east turns east, south-west slides.
+fn step_from(x: i32, y: i32, dir: i32) -> (i32, i32) {
+    let xx = x + DIR_X[dir.to_u64()]
+    let yy = y + DIR_Y[dir.to_u64()]
+    if on_map(xx, yy) { return (xx, yy) }
+    if dir == 1 && xx < W && xx >= 0 { return (xx, clamp(y, 0, H - 1)) }
+    if dir == 5 { return (clamp(xx, 0, W - 1), clamp(yy, 0, H - 1)) }
+    (clamp(x, 0, W - 1), clamp(y, 0, H - 1))
+}
+
+fn City.river(mut c: City, x0: i32, y0: i32, main: i32, dir0: i32, size: i32) -> i32 {
+    let x = x0
+    let y = y0
+    let dir = dir0
+    while on_map(x + size / 2, y + size / 2) {
+        c.plop(x, y, size)
+        if c.random(100) < 10 {
+            dir = main
+        } else {
+            if c.random(200) > 90 { dir = (dir + 1) & 7 }
+            if c.random(200) > 90 { dir = (dir + 7) & 7 }
+        }
+        let next = step_from(x, y, dir)
+        x = next.0
+        y = next.1
+    }
+    dir
+}
+
+const LOOK_X: [i32; 4] = [-1, 0, 1, 0]
+const LOOK_Y: [i32; 4] = [0, 1, 0, -1]
+const SHORE: [i32; 16] = [
+    13 | BULLBIT, 13 | BULLBIT, 17 | BULLBIT, 15 | BULLBIT, 5 | BULLBIT, 2, 19 | BULLBIT, 17 | BULLBIT,
+    9 | BULLBIT, 11 | BULLBIT, 2, 13 | BULLBIT, 7 | BULLBIT, 9 | BULLBIT, 5 | BULLBIT, 2,
+]
+
+fn City.smooth_river(mut c: City) {
+    for x in 0i32..W {
+        for y in 0i32..H {
+            if c.cell(x, y) == REDGE {
+                let bits = 0u64
+                for z in 0..4u64 {
+                    let xx = x + LOOK_X[z]
+                    let yy = y + LOOK_Y[z]
+                    bits <<= 1
+                    if on_map(xx, yy) && c.tile(xx, yy) != DIRT && !is_tree(c.cell(xx, yy)) { bits += 1 }
+                }
+                let v = SHORE[bits]
+                if v != RIVER && c.random(1) != 0 { v += 1 }
+                c.put(x, y, v)
+            }
+        }
+    }
+}
+
+fn City.make_wood(mut c: City, x0: i32, y0: i32) {
+    let trees = c.random(150) + 50
+    let x = x0
+    let y = y0
+    while trees > 0 {
+        let next = step_from(x, y, c.random(7))
+        x = next.0
+        y = next.1
+        if c.tile(x, y) == DIRT { c.put(x, y, WOODS | BULLBIT | BURNBIT) }
+        trees -= 1
+    }
+}
+
+const TREES: [i32; 16] = [0, 0, 0, 34, 0, 0, 36, 35, 0, 32, 0, 33, 30, 31, 29, 37]
+
+/// The tree that fits its neighbours, or -1 for no change.
+pub fn City.smooth_tree(c: City, x: i32, y: i32, keep: bool) -> i32 {
+    if !is_tree(c.cell(x, y)) { return -1 }
+    let bits = 0u64
+    for z in 0..4u64 {
+        let xx = x + LOOK_X[z]
+        let yy = y + LOOK_Y[z]
+        bits <<= 1
+        if on_map(xx, yy) && is_tree(c.cell(xx, yy)) { bits += 1 }
+    }
+    let t = TREES[bits]
+    if t == 0 { return if keep { -1 } else { 0 } }
+    if t != WOODS && (x + y) & 1 != 0 { t -= 8 }
+    t | BULLBIT | BURNBIT
+}
+
+fn City.smooth_trees(mut c: City) {
+    for x in 0i32..W {
+        for y in 0i32..H {
+            let v = c.smooth_tree(x, y, false)
+            if v >= 0 { c.put(x, y, v) }
+        }
+    }
+}

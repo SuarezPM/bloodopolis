@@ -105,3 +105,18 @@ pub fn City.update_effects(mut c: City) {
     c.police_effect = effect(MAX_STATION_EFFECT, c.police_spend, c.police_fund)
     c.fire_effect = effect(MAX_STATION_EFFECT, c.fire_spend, c.fire_fund)
 }
+
+/// The player's sliders: 0 roads, 1 police, 2 fire.
+pub fn City.set_funding(mut c: City, what: i32, percent: f32) {
+    if what == 0 {
+        c.road_percent = percent
+        c.road_spend = (c.road_fund.to_f32() * percent).to_i32()
+    } else if what == 1 {
+        c.police_percent = percent
+        c.police_spend = (c.police_fund.to_f32() * percent).to_i32()
+    } else {
+        c.fire_percent = percent
+        c.fire_spend = (c.fire_fund.to_f32() * percent).to_i32()
+    }
+    c.update_effects()
+}

@@ -145,3 +145,16 @@ pub fn City.do_flood(mut c: City, x: i32, y: i32) {
         }
     }
 }
+
+/// The disasters of the menu: fire, flood, tornado, earthquake, monster, meltdown, fire bombs.
+pub fn City.disaster(mut c: City, what: i32) {
+    match what {
+        0 => c.make_fire()
+        1 => c.make_flood()
+        2 => c.make_tornado()
+        3 => c.make_earthquake()
+        4 => c.make_monster()
+        5 => c.make_meltdown()
+        _ => c.make_fire_bombs()
+    }
+}

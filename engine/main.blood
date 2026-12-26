@@ -14,7 +14,7 @@ pub fn City.zero() -> City {
         police_station: [0; 195], police_effect_map: [0; 195], com_rate: [0; 195], res_hist: [0; 240],
         com_hist: [0; 240], ind_hist: [0; 240], money_hist: [0; 240], pollution_hist: [0; 240],
         crime_hist: [0; 240], misc_hist: [0; 120], power_stack: [0; 3000], drive_stack: [0; 32],
-        sprites: [s; 200], sprite_of: [0; 8], votes: [0; 11], problems: [0; 4], events: [0; 32], funds: 0,
+        sprites: [s; 200], sprite_of: [0; 8], votes: [0; 11], problems: [0; 4], events: [0; 32], undo: [0; 640], undo_top: 0, bill: 0, funds: 0,
         city_time: 0, city_month: 0, city_year: 0, city_pop: 0, city_pop_delta: 0, city_class: 0, city_score: 0,
         city_score_delta: 0, city_yes: 0, assessed_value: 0, city_tax: 0, level: 0, res_valve: 0, com_valve: 0,
         ind_valve: 0, road_percent: 0.0, police_percent: 0.0, fire_percent: 0.0, road_fund: 0, police_fund: 0,
@@ -46,6 +46,43 @@ fn push_hex(mut out: std.bytes.Bytes, v: u64) {
 
 fn number(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
 
+/// What a player does: the numbers of check/players.py. Gives the answer of a tool.
+fn act(mut c: City, a: [i32], last: i32) -> i32 {
+    match a[1] {
+        0 => {
+            return if a[2] == 5 { if on_map(a[3], a[4]) { 1 } else { 0 } } else { c.tool(a[2], a[3], a[4]) }
+        }
+        1 => {
+            let _ = c.drag(a[2], a[3], a[4], a[5], a[6])
+        }
+        2 => {
+            c.city_tax = a[2]
+        }
+        3 => {
+            c.funds = a[2]
+        }
+        4 => c.set_level(a[2])
+        5 => c.set_funding(a[2], a[3].to_f32() / 100.0)
+        6 => c.disaster(a[2])
+        7 => {
+            c.speed = a[2]
+        }
+        8 => {
+            c.auto_budget = a[2] != 0
+        }
+        9 => {
+            c.auto_bulldoze = a[2] != 0
+        }
+        10 => {
+            c.disasters = a[2] != 0
+        }
+        _ => {
+            let _ = c.plan_budget()
+        }
+    }
+    last
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let a = std.os.args()
     if a.len() < 4 { return 2 }
@@ -54,11 +91,23 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
     let dump = number(std.sys.Env.var("DUMP") ?? "-2")
     let c = City.zero()
     c.start(1000000000)
-    if a[3] != "new" {
+    let scenario = number(std.sys.Env.var("SCENARIO") ?? "0").to_i32()
+    if a[3].starts_with("gen:") {
+        c.generate(number(a[3][4..]).to_i32())
+    } else if a[3] != "new" {
         let file = std.sys.Fs.read(a[3])?
         if file.len() != FILE_SIZE { return 4 }
-        c.load(file)
+        if scenario > 0 { c.load_scenario(scenario, file) } else { c.load(file) }
     }
+    let script: Vec<i32> = []
+    if a.len() > 4 {
+        let text = std.sys.Fs.read_text(a[4]) catch { _ => "" }
+        for line in text.lines() {
+            for word in line.split(" ") { script.push(number(word).to_i32()) }
+        }
+    }
+    let at = 0u64
+    let result = 9i32
     c.next_random = number(a[1]).to_u32()
     let out = std.bytes.Bytes.new()
     let h = c.parts(mut out, dump == -1)
@@ -69,6 +118,24 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
     }
     for t in 0i64..steps {
         if dump != -2 && t > dump { break }
+        while at + 7 <= script.len() && script[at].to_i64() <= t {
+            let line = script.slice(at, at + 7)
+            at += 7
+            result = act(mut c, line, result)
+            if dump == -2 {
+                out.push_i64(t)
+                out.push_str(" act")
+                for i in 1..7u64 {
+                    out.push_str(" ")
+                    out.push_i64(line[i].to_i64())
+                }
+                out.push_str(": ")
+                out.push_i64(result.to_i64())
+                out.push_str(" ")
+                push_hex(mut out, c.parts(mut out, false))
+                out.push_str("\n")
+            }
+        }
         c.tick()
         if animate { c.animate() }
         if dump == -2 || t == dump { h = c.parts(mut out, t == dump) }

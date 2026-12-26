@@ -204,6 +204,28 @@ pub fn City.load(mut c: City, file: [u8]) {
     c.init_sim()
 }
 
+const SCENARIO_YEAR: [i32; 9] = [0, 0, 6, 44, 65, 57, 72, 110, 147]
+
+/// Starts a scenario from its map: 1 Dullsville, 2 San Francisco, 3 Hamburg, 4 Bern, 5 Tokyo, 6 Detroit, 7 Boston, 8 Rio.
+pub fn City.load_scenario(mut c: City, scenario: i32, file: [u8]) {
+    c.scenario = scenario
+    c.city_time = SCENARIO_YEAR[scenario.to_u64()] * 48 + 2
+    c.funds = if scenario == 1 { 5000 } else { 20000 }
+    c.speed = 3
+    c.city_tax = 7
+    c.read(file)
+    c.reset()
+    c.init_load = 1
+    c.do_initial_eval = false
+    c.init_sim()
+}
+
+/// Easy, medium, hard.
+pub fn City.set_level(mut c: City, level: i32) {
+    c.level = level
+    c.funds = if level == 0 { 20000 } else if level == 1 { 10000 } else { 5000 }
+}
+
 /// The numbers that a file keeps beside the histories.
 pub fn City.save_misc(mut c: City) {
     c.misc_hist[1] = c.external_market.to_i32().to_i16()

@@ -1,0 +1,401 @@
+namespace bloodcity
+
+// The player's tools. A tool changes the map at once and writes down what was there; if it fails or
+// costs more than there is, everything is put back.
+
+pub const DOZER: i32 = 7
+pub const WIRE: i32 = 6
+pub const RAIL: i32 = 8
+pub const ROAD: i32 = 9
+
+pub const OK: i32 = 1
+pub const FAILED: i32 = 0
+pub const NEED_BULLDOZE: i32 = -1
+pub const NO_FUNDS: i32 = -2
+
+/// Homes, shops, factories, fire, police, query, wire, bulldozer, rail, road, stadium, park, seaport, coal, nuclear,
+/// airport, network, water, land, forest.
+const COST: [i32; 20] = [100, 100, 100, 500, 500, 0, 5, 1, 20, 10, 5000, 10, 3000, 3000, 5000, 10000, 100, 0, 0, 0]
+const SIZE: [i32; 20] = [3, 3, 3, 3, 3, 1, 1, 1, 1, 1, 4, 1, 4, 4, 4, 6, 1, 1, 1, 1]
+const BASE: [i32; 16] = [
+    RESBASE, COMBASE, INDBASE, FIRESTBASE, POLICESTBASE, 0, 0, 0, 0, 0, STADIUMBASE, 0, PORTBASE, COALBASE, NUCLEARBASE,
+    AIRPORTBASE,
+]
+
+fn City.change(mut c: City, x: i32, y: i32, v: i32) {
+    c.undo[c.undo_top.to_u64()] = (x * H + y).to_u16()
+    c.undo[(c.undo_top + 1).to_u64()] = c.cell(x, y).to_u16()
+    c.undo_top += 2
+    c.put(x, y, v)
+}
+
+fn City.pay(mut c: City, cost: i32) { c.bill += cost }
+
+/// Uses a tool and tells how it went. A building stands with its second cell of each direction on (x, y).
+pub fn City.tool(mut c: City, tool: i32, x: i32, y: i32) -> i32 {
+    c.undo_top = 0
+    c.bill = 0
+    let events = c.event_count
+    let result = c.try_tool(tool, x, y)
+    if result == OK {
+        if c.funds >= c.bill {
+            c.funds -= c.bill
+            return OK
+        }
+        result = NO_FUNDS
+        c.event_count = events
+    }
+    while c.undo_top > 0 {
+        c.undo_top -= 2
+        c.map[c.undo[c.undo_top.to_u64()].to_u64()] = c.undo[(c.undo_top + 1).to_u64()]
+    }
+    result
+}
+
+fn City.try_tool(mut c: City, tool: i32, x: i32, y: i32) -> i32 {
+    if SIZE[tool.to_u64()] > 1 { return c.build(tool, x - 1, y - 1) }
+    if !on_map(x, y) { return FAILED }
+    match tool {
+        6 | 8 | 9 => c.connect(tool, x, y)
+        7 => c.bulldoze(x, y)
+        11 => {
+            let kind = c.random(4)
+            if c.cell(x, y) != DIRT { return NEED_BULLDOZE }
+            c.pay(10)
+            c.change(x, y, BURNBIT | BULLBIT | if kind == 4 { FOUNTAIN | ANIMBIT } else { kind + 40 })
+            OK
+        }
+        16 => {
+            let t = c.tile(x, y)
+            if t != DIRT && !is_soft(t) { return NEED_BULLDOZE }
+            if t != DIRT { c.pay(1) }
+            c.change(x, y, 844 | BLBNCNBIT | ANIMBIT)
+            c.pay(100)
+            OK
+        }
+        17 => {
+            let done = c.bulldoze(x, y)
+            if done != OK { return done }
+            if c.tile(x, y) == RIVER { return FAILED }
+            c.change(x, y, RIVER)
+            OK
+        }
+        18 => {
+            let _ = c.bulldoze(x, y)
+            if c.tile(x, y) == DIRT { return FAILED }
+            c.change(x, y, DIRT)
+            OK
+        }
+        19 => c.plant(x, y)
+        _ => FAILED
+    }
+}
+
+fn City.plant(mut c: City, x: i32, y: i32) -> i32 {
+    if is_tree(c.cell(x, y)) { return OK }
+    if c.tile(x, y) != DIRT {
+        let _ = c.bulldoze(x, y)
+    }
+    if c.cell(x, y) != DIRT { return FAILED }
+    c.change(x, y, WOODS | BULLBIT | BURNBIT)
+    for yy in y - 1..y + 2 {
+        for xx in x - 1..x + 2 {
+            if (xx != x || yy != y) && on_map(xx, yy) {
+                let v = c.smooth_tree(xx, yy, true)
+                if v >= 0 { c.change(xx, yy, v) }
+            }
+        }
+    }
+    OK
+}
+
+/// What gives way to a building without a bulldozer: shores, woods, rubble, loose wires, small explosions.
+fn is_soft(t: i32) -> bool { (t >= 5 && t <= LASTRUBBLE) || (t >= 210 && t <= 220) || (t >= TINYEXP && t <= 869) }
+
+fn City.build(mut c: City, tool: i32, left: i32, top: i32) -> i32 {
+    let size = SIZE[tool.to_u64()]
+    if left < 0 || left + size > W || top < 0 || top + size > H { return FAILED }
+    for y in top..top + size {
+        for x in left..left + size {
+            let t = c.tile(x, y)
+            if t != DIRT {
+                if !c.auto_bulldoze || !is_soft(t) { return NEED_BULLDOZE }
+                c.pay(1)
+            }
+        }
+    }
+    c.pay(COST[tool.to_u64()])
+    let tile = BASE[tool.to_u64()]
+    for y in top..top + size {
+        for x in left..left + size {
+            let v = tile | BNCNBIT
+            if x == left + 1 && y == top + 1 { v |= ZONEBIT }
+            if x == left + 1 && y == top + 2 && tool == 14 { v |= ANIMBIT }
+            c.change(x, y, v)
+            tile += 1
+        }
+    }
+    for i in 0i32..size { c.fix_around(left + i, top - 1) }
+    for i in 0i32..size { c.fix_around(left - 1, top + i) }
+    for i in 0i32..size { c.fix_around(left + i, top + size) }
+    for i in 0i32..size { c.fix_around(left + size, top + i) }
+    OK
+}
+
+/// The size of the zone whose centre is this tile, or 0.
+fn zone_size(t: i32) -> i32 {
+    if (t >= RESBASE - 1 && t < PORTBASE) || (t > LASTPOWERPLANT && t <= POLICESTATION + 4) || (t >= CHURCH1BASE && t <= CHURCH7LAST) {
+        3
+    } else if (t >= PORTBASE && t <= 708) || (t >= COALBASE && t <= LASTPOWERPLANT) || (t >= STADIUMBASE && t <= LASTZONE) {
+        4
+    } else {
+        0
+    }
+}
+
+fn City.bulldoze(mut c: City, x: i32, y: i32) -> i32 {
+    let v = c.cell(x, y)
+    let t = v & LOMASK
+    let size = 0i32
+    let left = x - 1
+    let top = y - 1
+    if v & ZONEBIT != 0 {
+        size = zone_size(t)
+    } else if t >= AIRPORT && t <= AIRPORT + 21 && (t - AIRPORT) % 6 < 4 {
+        size = 6
+        left -= (t - AIRPORT) % 6
+        top -= (t - AIRPORT) / 6
+    } else if t >= COALSMOKE3 && t <= COALSMOKE3 + 2 {
+        size = 4
+        left -= 1
+    } else {
+        for center in [POWERPLANT, PORT, NUCLEAR, STADIUM] {
+            let d = t - center
+            if d == 0 || d == 1 || d == 4 || d == 5 {
+                size = 4
+                left -= d & 1
+                top -= d >> 2
+            }
+        }
+    }
+    if size > 0 {
+        c.pay(1)
+        if size != 4 { c.tell(SOUND_EXPLOSION_HIGH, x, y, 0) }
+        if size != 3 { c.tell(SOUND_EXPLOSION_LOW, x, y, 0) }
+        for xx in left..left + size {
+            for yy in top..top + size {
+                if on_map(xx, yy) {
+                    let old = c.tile(xx, yy)
+                    if old != RADTILE && old != DIRT { c.change(xx, yy, (TINYEXP + c.random(2)) | ANIMBIT | BULLBIT) }
+                }
+            }
+        }
+        return OK
+    }
+    let result = c.connect(DOZER, x, y)
+    if (t == RIVER || t == REDGE || t == CHANNEL) && t != c.tile(x, y) { c.pay(5) }
+    result
+}
+
+// Roads, rails and wires
+
+/// A road without its traffic.
+fn plain(t: i32) -> i32 { if t >= 64 && t <= 207 { (t & 15) + 64 } else { t } }
+
+fn City.plain_at(c: City, x: i32, y: i32) -> i32 { plain(c.tile(x, y)) }
+
+fn City.connect(mut c: City, tool: i32, x: i32, y: i32) -> i32 {
+    if tool != DOZER && c.auto_bulldoze && c.cell(x, y) & BULLBIT != 0 {
+        let t = c.plain_at(x, y)
+        if (t >= TINYEXP && t <= LASTTINYEXP) || (t < HBRIDGE && t != DIRT) {
+            c.pay(1)
+            c.change(x, y, DIRT)
+        }
+    }
+    let result = if tool == DOZER { c.lay_nothing(x, y) } else { c.lay(tool, x, y) }
+    c.fix_around(x, y)
+    result
+}
+
+fn City.lay_nothing(mut c: City, x: i32, y: i32) -> i32 {
+    if c.cell(x, y) & BULLBIT == 0 { return FAILED }
+    let t = c.plain_at(x, y)
+    let wet = t == HBRIDGE || t == VBRIDGE || t == BRWV || t == BRWH || (t >= HBRDG0 && t <= HBRDG3)
+        || (t >= VBRDG0 && t <= VBRDG3) || t == HPOWER || t == VPOWER || t == HRAIL || t == VRAIL
+    c.change(x, y, if wet { RIVER } else { DIRT })
+    c.pay(1)
+    OK
+}
+
+fn City.lay(mut c: City, tool: i32, x: i32, y: i32) -> i32 {
+    let t = if tool == ROAD { c.tile(x, y) } else { c.plain_at(x, y) }
+    let cost = COST[tool.to_u64()]
+    let v = 0i32
+    if t == RIVER || t == REDGE || t == CHANNEL {
+        cost *= 5
+        v = c.over_water(tool, x, y)
+    } else if tool == ROAD {
+        v = match t {
+            DIRT => ROADS
+            LHPOWER => VROADPOWER | CONDBIT
+            LVPOWER => HROADPOWER | CONDBIT
+            LHRAIL => HRAILROAD
+            LVRAIL => VRAILROAD
+            _ => 0
+        }
+    } else if tool == RAIL {
+        v = match t {
+            DIRT => LHRAIL
+            LHPOWER => RAILVPOWERH | CONDBIT
+            LVPOWER => RAILHPOWERV | CONDBIT
+            ROADS => VRAILROAD
+            ROADS2 => HRAILROAD
+            _ => 0
+        }
+    } else {
+        v = match t {
+            DIRT => LHPOWER | CONDBIT
+            ROADS => HROADPOWER | CONDBIT
+            ROADS2 => VROADPOWER | CONDBIT
+            LHRAIL => RAILHPOWERV | CONDBIT
+            LVRAIL => RAILVPOWERH | CONDBIT
+            _ => 0
+        }
+    }
+    if v == 0 { return FAILED }
+    c.change(x, y, if cost == COST[tool.to_u64()] { v | BULLBIT | BURNBIT } else { v | BULLBIT })
+    c.pay(cost)
+    OK
+}
+
+/// The bridge that continues what comes from the east, west, south or north, or 0.
+fn City.over_water(c: City, tool: i32, x: i32, y: i32) -> i32 {
+    let across = c.bridge_from(tool, x + 1, y, false, 77) || c.bridge_from(tool, x - 1, y, false, INTERSECTION)
+    if !across && !c.bridge_from(tool, x, y + 1, true, INTERSECTION) && !c.bridge_from(tool, x, y - 1, true, INTERSECTION) { return 0 }
+    if tool == ROAD {
+        if across { HBRIDGE } else { VBRIDGE }
+    } else if tool == RAIL {
+        if across { HRAIL } else { VRAIL }
+    } else {
+        if across { VPOWER | CONDBIT } else { HPOWER | CONDBIT }
+    }
+}
+
+fn City.bridge_from(c: City, tool: i32, x: i32, y: i32, vertical: bool, last_road: i32) -> bool {
+    if !on_map(x, y) { return false }
+    if tool == WIRE { return c.wire_joins(x, y, vertical) }
+    let t = c.plain_at(x, y)
+    if tool == ROAD {
+        return if vertical {
+            t == HRAILROAD || t == VROADPOWER || (t >= VBRIDGE && t <= last_road)
+        } else {
+            t == VRAILROAD || t == HBRIDGE || (t >= ROADS && t <= last_road)
+        }
+    }
+    if vertical {
+        t == RAILVPOWERH || t == VRAILROAD || (t > HRAIL && t < HRAILROAD)
+    } else {
+        t == RAILHPOWERV || t == HRAIL || (t > VRAIL && t < VRAILROAD)
+    }
+}
+
+fn City.road_joins(c: City, x: i32, y: i32, vertical: bool) -> bool {
+    let t = c.plain_at(x, y)
+    if vertical {
+        t == HRAILROAD || (t > ROADBASE && t <= VROADPOWER && t != HROADPOWER)
+    } else {
+        t == VRAILROAD || (t >= ROADBASE && t < VROADPOWER && t != VBRIDGE)
+    }
+}
+
+fn City.rail_joins(c: City, x: i32, y: i32, vertical: bool) -> bool {
+    let t = c.tile(x, y)
+    if t < RAILHPOWERV || t > VRAILROAD { return false }
+    if vertical {
+        t != RAILHPOWERV && t != HRAILROAD && t != HRAIL
+    } else {
+        t != RAILVPOWERH && t != VRAILROAD && t != VRAIL
+    }
+}
+
+fn City.wire_joins(c: City, x: i32, y: i32, vertical: bool) -> bool {
+    if c.cell(x, y) & CONDBIT == 0 { return false }
+    let t = c.plain_at(x, y)
+    if vertical {
+        t != VPOWER && t != VROADPOWER && t != RAILVPOWERH
+    } else {
+        t != HPOWER && t != HROADPOWER && t != RAILHPOWERV
+    }
+}
+
+/// The form of a road that joins its neighbours: bit 0 north, 1 east, 2 south, 3 west. Rails and wires have the same forms.
+const FORM: [i32; 16] = [0, 1, 0, 2, 1, 1, 3, 7, 0, 5, 0, 6, 4, 9, 8, 10]
+
+pub fn City.fix_around(mut c: City, x: i32, y: i32) {
+    if !on_map(x, y) { return }
+    c.fix(x, y)
+    for d in 0..4u64 {
+        if on_map(x + DX[d], y + DY[d]) { c.fix(x + DX[d], y + DY[d]) }
+    }
+}
+
+fn City.fix(mut c: City, x: i32, y: i32) {
+    let t = c.plain_at(x, y)
+    let kind = if t >= ROADS && t <= INTERSECTION { ROAD } else if t >= LHRAIL && t <= LVRAIL10 { RAIL } else if t >= LHPOWER && t <= LVPOWER10 { WIRE } else { return }
+    let joins = 0u64
+    for d in 0..4u64 {
+        let xx = x + DX[d]
+        let yy = y + DY[d]
+        let vertical = d & 1 == 0
+        if on_map(xx, yy) {
+            let yes = match kind {
+                ROAD => c.road_joins(xx, yy, vertical)
+                RAIL => c.rail_joins(xx, yy, vertical)
+                _ => c.wire_joins(xx, yy, vertical)
+            }
+            if yes { joins |= 1u64 << d }
+        }
+    }
+    let form = FORM[joins]
+    c.change(x, y, match kind {
+        ROAD => (ROADS + form) | BULLBIT | BURNBIT
+        RAIL => (LHRAIL + form) | BULLBIT | BURNBIT
+        _ => (LHPOWER + form) | BLBNCNBIT
+    })
+}
+
+/// Uses a tool along a line, as when the mouse is dragged.
+pub fn City.drag(mut c: City, tool: i32, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
+    if SIZE[tool.to_u64()] > 1 { return c.tool(tool, to_x, to_y) }
+    let x = from_x
+    let y = from_y
+    if x == to_x && y == to_y { return OK }
+    let step_x: i32 = if to_x > x { 1 } else { -1 }
+    let step_y: i32 = if to_y > y { 1 } else { -1 }
+    let result = c.tool(tool, x, y)
+    let dx = abs(x - to_x)
+    let dy = abs(y - to_y)
+    let less = min(dx, dy)
+    let sub_x = 0i32
+    let sub_y = 0i32
+    while x != to_x || y != to_y {
+        if less == 0 {
+            if dx > 0 { x += step_x } else { y += step_y }
+            result = min(result, c.tool(tool, x, y))
+            continue
+        }
+        sub_x += less
+        if sub_x >= dy {
+            sub_x -= dy
+            x += step_x
+            result = min(result, c.tool(tool, x, y))
+        }
+        sub_y += less
+        if sub_y >= dx {
+            sub_y -= dx
+            y += step_y
+            result = min(result, c.tool(tool, x, y))
+        }
+    }
+    result
+}
