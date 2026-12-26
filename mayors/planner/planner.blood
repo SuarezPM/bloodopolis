@@ -1,0 +1,172 @@
+/// The Planner: a grid of streets, factories apart from homes, and every fire repaired.
+namespace mayor
+
+// The first mayor: a grid of streets that grows from the middle, block after block, as money and demand allow.
+// A block is 17 by 14 cells: a road above and one at its left, a wire beside that one, and four rows of zones with a road
+// between the pairs. Notes: 0 begun, 1 left, 2 top, 3 lots looked at, 4 power plants, 5 lots built, 6 lot under repair,
+// 7 big building that waits for a block, 8 the last block with one, 9 and 10 the block in work and what it is for.
+
+const BLOCK_W: i32 = 17
+const BLOCK_H: i32 = 7
+const LOTS: i32 = 10
+
+/// How much dry land lies in a block.
+@inline(never)
+fn dry(c: game.City, x0: i32, y0: i32) -> i32 {
+    let n = 0i32
+    for x in x0..x0 + BLOCK_W {
+        for y in y0..y0 + BLOCK_H {
+            if game.on_map(x, y) {
+                let t = c.tile(x, y)
+                if t == game.DIRT || t > game.WATER_HIGH { n += 1 }
+            }
+        }
+    }
+    n
+}
+
+/// Block number n on a spiral of rings around the first.
+@inline(never)
+fn spiral(n: i32) -> (i32, i32) {
+    if n == 0 { return (0, 0) }
+    let ring = 1i32
+    let first = 1i32
+    while n >= first + 8 * ring {
+        first += 8 * ring
+        ring += 1
+    }
+    let k = n - first
+    let side = 2 * ring
+    if k < side { return (k - ring, -ring) }
+    if k < 2 * side { return (ring, k - side - ring) }
+    if k < 3 * side { return (ring - (k - 2 * side), ring) }
+    (-ring, ring - (k - 3 * side))
+}
+
+/// Looks at a few old lots each month, and builds again what burned down.
+@inline(never)
+fn repair(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[3] == 0 || c.funds < 300 { return }
+    for _ in 0..12 {
+        notes[6] = (notes[6] + 1) % notes[3]
+        let lot = notes[6] % LOTS
+        let (bx, by) = spiral(notes[6] / LOTS)
+        let x = notes[1] + bx * BLOCK_W + 3 + lot % 5 * 3
+        let y = notes[2] + by * BLOCK_H + if lot < 5 { 2 } else { 5 }
+        if game.on_map(x, y) {
+            let t = c.tile(x, y)
+            if t >= game.RUBBLE && t <= game.LASTRUBBLE {
+                o.build(game.DOZER, x, y)
+                o.build(0, x, y)
+            }
+            // a zone with holes grows again when it is cleared
+            if c.cell(x, y) & game.ZONEBIT != 0 && t < game.PORTBASE {
+                for xx in x - 1..x + 2 {
+                    for yy in y - 1..y + 2 {
+                        if c.tile(xx, yy) >= game.RUBBLE && c.tile(xx, yy) <= game.LASTRUBBLE {
+                            o.build(game.DOZER, x, y)
+                            o.build(if t < game.COMBASE { 0 } else if t < game.INDBASE { 1 } else { 2 }, x, y)
+                            return
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[0] == 0 {
+        notes[0] = 1
+        // the driest place near the middle
+        let best = -1i32
+        for i in 0i32..5 {
+            for j in 0i32..9 {
+                let x = 18 + i * 17
+                let y = 18 + j * 7
+                let v = dry(c, x, y) * 4 + dry(c, x - 17, y) + dry(c, x + 17, y) + dry(c, x, y - 7) + dry(c, x, y + 7) - game.abs(x - 52) / 4
+                if v > best {
+                    best = v
+                    notes[1] = x
+                    notes[2] = y
+                }
+            }
+        }
+        o.tax(7)
+    }
+    repair(c, mut o, mut notes)
+    if c.funds < 1500 || (c.funds < 6000 && c.cash_flow < 0 && c.city_time > 144) { return }
+    let zones = c.powered_zones + c.unpowered_zones
+    // a plant is due when the first is missing, or when many zones stand in the dark
+    if notes[4] == 0 || (zones > 50 * c.coal_pop && c.funds > 3600) {
+        notes[4] += 1
+        notes[7] = 13
+    } else if notes[7] == 0 {
+        if c.res_cap && c.funds > 6500 { notes[7] = 10 }
+        if c.ind_cap && c.funds > 4500 { notes[7] = 12 }
+        if c.com_cap && c.funds > 12000 { notes[7] = 15 }
+    }
+    let lots: i32 = if c.funds > 20000 { 4 } else if c.funds > 4000 { 2 } else { 1 }
+    let tries = 0i32
+    while lots > 0 && tries < 40 && notes[3] < 80 * LOTS {
+        tries += 1
+        let n = notes[3]
+        let (bx, by) = spiral(n / LOTS)
+        let x0 = notes[1] + bx * BLOCK_W
+        let y0 = notes[2] + by * BLOCK_H
+        if x0 < 0 || y0 < 0 || x0 + BLOCK_W >= game.W || y0 + BLOCK_H >= game.H || dry(c, x0, y0) < 80 {
+            notes[3] = (n / LOTS + 1) * LOTS
+            continue
+        }
+        let lot = n % LOTS
+        if lot == 0 {
+            // streets and the wires that carry power over them
+            if c.funds < 1200 { return }
+            o.line(game.ROAD, x0, y0, x0 + BLOCK_W, y0)
+            o.line(game.ROAD, x0, y0 + BLOCK_H, x0 + BLOCK_W, y0 + BLOCK_H)
+            o.line(game.ROAD, x0, y0, x0, y0 + BLOCK_H)
+            o.line(game.ROAD, x0 + BLOCK_W, y0, x0 + BLOCK_W, y0 + BLOCK_H)
+            o.line(game.WIRE, x0 + 1, y0, x0 + 1, y0 + BLOCK_H)
+            o.build(game.WIRE, x0, y0 + 2)
+            o.build(game.WIRE, x0 + BLOCK_W, y0 + 2)
+        }
+        let x = x0 + 3 + lot % 5 * 3
+        let y = y0 + if lot < 5 { 2 } else { 5 }
+        if notes[7] != 0 && lot == 0 {
+            // a big building takes the block's left end: 4 by 4, an airport 6 by 6
+            o.build(notes[7], x, y)
+            o.line(game.WIRE, x0 + 6, y0 + 2, x0 + 7, y0 + 2)
+            notes[7] = 0
+            notes[3] += 1
+            notes[8] = n / LOTS
+            return
+        }
+        notes[3] += 1
+        if notes[8] == n / LOTS && lot % 5 < 2 { continue }
+        let k = notes[5]
+        let tool = 0i32
+        if k % 30 == 13 {
+            tool = 4
+        } else if k % 40 == 24 {
+            tool = 3
+        } else {
+            // a block is for factories, or for homes with some shops: smoke drives people away
+            let r = c.res_valve + (c.com_zone_pop + c.ind_zone_pop - c.res_zone_pop) * 60
+            let i = c.ind_valve + (c.res_zone_pop - c.ind_zone_pop * 3) * 60
+            if notes[9] != n / LOTS + 1 {
+                if r < 0 && i < 0 && c.com_valve < 0 && zones > 20 {
+                    notes[3] -= 1
+                    return
+                }
+                notes[9] = n / LOTS + 1
+                notes[10] = if r >= i { 0 } else { 2 }
+            }
+            tool = if notes[10] == 2 { 2 } else if lot % 3 == 1 { 1 } else { 0 }
+        }
+        o.build(tool, x, y)
+        notes[5] += 1
+        lots -= 1
+    }
+    if c.funds > 60000 && c.city_tax > 6 { o.tax(6) }
+    if c.funds < 3000 && c.city_tax < 9 && c.city_time > 480 { o.tax(9) }
+}

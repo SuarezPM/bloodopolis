@@ -2,6 +2,24 @@ namespace bloodopolis
 
 // What a mayor may do. Each month a mayor sees the whole city, writes orders, and keeps notes for the next month.
 
+/// The tools. 0 homes, 1 shops, 2 factories, 3 fire station, 4 police station, 6 wire, 7 bulldozer, 8 rail, 9 road,
+/// 10 stadium, 11 park, 12 seaport, 13 coal plant, 14 nuclear plant, 15 airport.
+pub const HOMES: i32 = 0
+pub const SHOPS: i32 = 1
+pub const FACTORIES: i32 = 2
+pub const FIRE_STATION: i32 = 3
+pub const POLICE_STATION: i32 = 4
+pub const WIRE: i32 = 6
+pub const DOZER: i32 = 7
+pub const RAIL: i32 = 8
+pub const ROAD: i32 = 9
+pub const BIG_STADIUM: i32 = 10
+pub const PARK: i32 = 11
+pub const SEAPORT: i32 = 12
+pub const COAL_PLANT: i32 = 13
+pub const NUCLEAR_PLANT: i32 = 14
+pub const BIG_AIRPORT: i32 = 15
+
 @repr(C)
 @derive(Copy)
 pub struct Order {
@@ -37,22 +55,5 @@ fn Orders.add(mut o: Orders, order: Order) {
     if o.count < 64 {
         o.list[o.count.to_u64()] = order
         o.count += 1
-    }
-}
-
-/// Does what the mayor ordered, with the same tools and costs as for a person. What makes no sense is left out.
-pub fn City.obey(mut c: City, o: Orders) {
-    for i in 0i32..clamp(o.count, 0, 64) {
-        let q = o.list[i.to_u64()]
-        if q.what == 1 {
-            let inside = on_map(q.b, q.c) && on_map(q.d, q.e)
-            if q.a >= 0 && q.a <= 15 && inside {
-                let _ = if q.b == q.d && q.c == q.e { c.tool(q.a, q.d, q.e) } else { c.drag(q.a, q.b, q.c, q.d, q.e) }
-            }
-        } else if q.what == 2 {
-            c.city_tax = clamp(q.a, 0, 20)
-        } else if q.what == 3 {
-            if q.a >= 0 && q.a <= 2 { c.set_funding(q.a, clamp(q.b, 0, 100).to_f32() / 100.0) }
-        }
     }
 }

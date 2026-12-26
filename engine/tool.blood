@@ -3,10 +3,6 @@ namespace bloodopolis
 // The player's tools. A tool changes the map at once and writes down what was there; if it fails or
 // costs more than there is, everything is put back.
 
-pub const DOZER: i32 = 7
-pub const WIRE: i32 = 6
-pub const RAIL: i32 = 8
-pub const ROAD: i32 = 9
 
 pub const OK: i32 = 1
 pub const FAILED: i32 = 0

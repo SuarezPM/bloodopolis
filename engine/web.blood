@@ -53,3 +53,7 @@ pub fn city_govern(mut c: City, mut o: Orders, mut notes: [i32]) {
     planner(c, mut o, mut notes)
     c.obey(o)
 }
+
+/// Does what a mayor from outside ordered.
+@export("city_obey")
+pub fn city_obey(mut c: City, o: Orders) { c.obey(o) }

@@ -1,0 +1,18 @@
+namespace bloodopolis
+
+/// Does what the mayor ordered, with the same tools and costs as for a person. What makes no sense is left out.
+pub fn City.obey(mut c: City, o: Orders) {
+    for i in 0i32..clamp(o.count, 0, 64) {
+        let q = o.list[i.to_u64()]
+        if q.what == 1 {
+            let inside = on_map(q.b, q.c) && on_map(q.d, q.e)
+            if q.a >= 0 && q.a <= 15 && inside {
+                let _ = if q.b == q.d && q.c == q.e { c.tool(q.a, q.d, q.e) } else { c.drag(q.a, q.b, q.c, q.d, q.e) }
+            }
+        } else if q.what == 2 {
+            c.city_tax = clamp(q.a, 0, 20)
+        } else if q.what == 3 {
+            if q.a >= 0 && q.a <= 2 { c.set_funding(q.a, clamp(q.b, 0, 100).to_f32() / 100.0) }
+        }
+    }
+}
