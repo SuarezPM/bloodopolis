@@ -366,7 +366,7 @@ const draw = (now) => {
   if (changed || blink !== draw.blink) { paintTown(blink); draw.blink = blink; if (changed) paintVeil(); changed = false }
   const k = eye.z * ratio / 16
   pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = '#0d0f17'; pen.fillRect(0, 0, w, h)
-  pen.imageSmoothingEnabled = k < 1; pen.imageSmoothingQuality = 'medium'
+  pen.imageSmoothingEnabled = k < 1; pen.imageSmoothingQuality = 'low'
   pen.setTransform(k, 0, 0, k, Math.round(w / 2 - (eye.x + shake * (Math.random() - .5)) * 16 * k), Math.round(h / 2 - (eye.y + shake * (Math.random() - .5)) * 16 * k))
   pen.drawImage(town, 0, 0)
   if (layer) {
@@ -420,7 +420,7 @@ let cityName = 'BloodCity'
 const text = (id, s) => { if ($(id).textContent !== s) $(id).textContent = s }
 const status = () => {
   text('name', cityName); text('date', `${MONTHS[get('city_month')]} ${get('city_year')}`); text('funds', money(get('funds'))); $('funds').classList.toggle('neg', get('funds') < 0)
-  text('pop', number(Math.max(0, get('city_pop_last'))))
+  text('pop', number(get('city_pop_last') || (get('phase') ? 0 : 20 * (get('res_pop') + 8 * (get('com_pop') + get('ind_pop'))))))
   const g = $('rci').firstChild.getContext('2d')
   g.clearRect(0, 0, 58, 34); g.font = '700 10px system-ui'; g.textAlign = 'center'
   ;[['res_valve', 2000, '#4ee06a', L('H', 'V')], ['com_valve', 1500, '#7f8dff', L('S', 'C')], ['ind_valve', 1500, '#ffe14d', 'I']].forEach(([f, most, color, letter], i) => {
@@ -459,7 +459,7 @@ const fresh = () => {
 }
 const land = () => { zero(GHOST); E.city_generate(GHOST, seed, level); small(GHOST, $('land')) }
 const begin = (name) => {
-  cityName = name; started = true; seen = get('event_count') >>> 0; changed = true; before.clear(); owed = 0; lookAt(60, 50, Math.max(least() * 1.15, 14)); close(); setSpeed(1); hello = true
+  cityName = name; started = true; $('news').textContent = ''; for (const k in said) delete said[k]; seen = get('event_count') >>> 0; changed = true; before.clear(); owed = 0; lookAt(60, 50, Math.max(least() * 1.15, 14)); close(); setSpeed(1); hello = true
 }
 let hello = false
 const budget = () => {
@@ -583,4 +583,4 @@ const shared = location.hash.slice(1).match(/^(.*?)=(.+)$/)
 if (shared) unpack(shared[2]).then((f) => { load(f, decodeURIComponent(shared[1])); history.replaceState(0, '', location.pathname) }).catch(title)
 else title()
 requestAnimationFrame(loop)
-window.city = { get, set, E, C, eye, AT, map, setSpeed, load } // for the console and the checks
+window.city = { get, set, flag, view, E, C, eye, AT, map, setSpeed, load, saved, sprites, TOOLS, cellAt } // for the console and the checks
