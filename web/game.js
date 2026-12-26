@@ -1,0 +1,586 @@
+import { AT, SIZE, SPRITE, SPRITE_SIZE } from '../out/layout.mjs'
+/* global ART, WASM */
+
+// The engine
+
+const bytes = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 255)
+const E = new WebAssembly.Instance(new WebAssembly.Module(bytes(WASM))).exports
+E.__wasm_call_ctors?.()
+const alloc = (n) => E.blood_alloc(n, 16) >>> 0
+const FILE = 27120
+const C = alloc(SIZE), GHOST = alloc(SIZE), BUFFER = alloc(FILE)
+const view = (T, at, n) => new T(E.memory.buffer, at, n)
+const get = (f, c = C) => view(Int32Array, c + AT[f], 1)[0]
+const set = (f, v) => (view(Int32Array, C + AT[f], 1)[0] = v)
+const flag = (f, v) => (v === undefined ? view(Uint8Array, C + AT[f], 1)[0] : (view(Uint8Array, C + AT[f], 1)[0] = v))
+const map = (c = C) => view(Uint16Array, c + AT.map, 12000)
+const zero = (c) => { view(Uint8Array, c, SIZE).fill(0); E.city_start(c, (Math.random() * 2 ** 31) | 0) }
+const W = 120, H = 100
+const on = (x, y) => x >= 0 && x < W && y >= 0 && y < H
+
+// Words
+
+const ES = /^es/.test(navigator.language)
+document.documentElement.lang = ES ? 'es' : 'en'
+const L = (en, es) => (ES ? es : en)
+const list = (en, es) => L(en, es).split('|')
+const MESSAGES = list(
+  '|More homes needed.|More shops needed.|More industry needed.|More roads needed.|More rails needed.|Build a power plant.|People want a stadium.|Industry needs a seaport.|Business needs an airport.|Pollution is very high.|Crime is very high.|Traffic jams everywhere.|People want a fire station.|People want a police station.|Blackouts! Look at the power map.|People are upset: taxes are too high.|Roads fall apart without money.|Fire stations need money.|Police stations need money.|Fire!|A monster is coming!|Tornado!|Earthquake!|A plane has crashed!|A ship has sunk!|A train has crashed!|A helicopter has crashed!|Many people have no work.|The city is broke!|Bombs are falling!|More parks needed.|Explosion!|Not enough money for that.|Clear the ground first.|2,000 people: now a town!|10,000 people: now a city!|50,000 people: now a capital!|100,000 people: now a metropolis!|500,000 people: now a megalopolis!|Brownouts: build another power plant.|Heavy traffic here.|Flood!|Nuclear meltdown!|Riots in the streets!|A new city begins.|City loaded.|You did it! The city gives you its key.|You failed. The council sends you home.',
+  '|Hacen falta viviendas.|Hacen falta comercios.|Hacen falta industrias.|Hacen falta carreteras.|Hacen falta vías de tren.|Construye una central eléctrica.|La gente quiere un estadio.|La industria necesita un puerto.|Los negocios necesitan un aeropuerto.|Hay mucha contaminación.|Hay mucho crimen.|Atascos por todas partes.|La gente quiere bomberos.|La gente quiere policía.|¡Apagones! Mira el mapa eléctrico.|La gente está harta: impuestos muy altos.|Sin dinero, las carreteras se deshacen.|Los bomberos necesitan dinero.|La policía necesita dinero.|¡Fuego!|¡Viene un monstruo!|¡Tornado!|¡Terremoto!|¡Se ha estrellado un avión!|¡Se ha hundido un barco!|¡Ha descarrilado un tren!|¡Se ha estrellado un helicóptero!|Mucha gente sin trabajo.|¡La ciudad está en quiebra!|¡Caen bombas!|Hacen falta parques.|¡Explosión!|No hay dinero para eso.|Despeja antes el terreno.|2.000 habitantes: ¡ya es un pueblo!|10.000 habitantes: ¡ya es una ciudad!|50.000 habitantes: ¡ya es una capital!|100.000 habitantes: ¡ya es una metrópolis!|500.000 habitantes: ¡ya es una megalópolis!|Falta energía: construye otra central.|Tráfico denso aquí.|¡Inundación!|¡Accidente nuclear!|¡Disturbios en las calles!|Empieza una ciudad nueva.|Ciudad cargada.|¡Lo lograste! La ciudad te entrega su llave.|Has fracasado. El consejo te despide.')
+const MONTHS = list('Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec', 'ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic')
+const CLASSES = list('Village|Town|City|Capital|Metropolis|Megalopolis', 'Aldea|Pueblo|Ciudad|Capital|Metrópolis|Megalópolis')
+const PROBLEMS = list('Crime|Pollution|Housing costs|Taxes|Traffic|Unemployment|Fires', 'Crimen|Contaminación|Precio de la vivienda|Impuestos|Tráfico|Desempleo|Incendios')
+const LEVELS = list('Easy|Medium|Hard', 'Fácil|Media|Difícil')
+const DISASTERS = list('Fire|Flood|Tornado|Earthquake|Monster|Nuclear meltdown', 'Fuego|Inundación|Tornado|Terremoto|Monstruo|Accidente nuclear')
+const GROUND = list('Clear land|Water|Trees|Rubble|Flood|Radioactive waste|Fire|Road|Power line|Rail|Homes|Shops|Industry|Seaport|Airport|Coal power plant|Fire station|Police station|Stadium|Nuclear power plant|Drawbridge|Radar|Fountain|Industry|Stadium|Drawbridge|Nuclear power plant|Church',
+  'Terreno libre|Agua|Árboles|Escombros|Inundación|Residuos radiactivos|Fuego|Carretera|Línea eléctrica|Vía de tren|Viviendas|Comercios|Industria|Puerto|Aeropuerto|Central de carbón|Bomberos|Policía|Estadio|Central nuclear|Puente levadizo|Radar|Fuente|Industria|Estadio|Puente levadizo|Central nuclear|Iglesia')
+const GROUND_FROM = [0, 2, 21, 44, 48, 52, 56, 64, 208, 224, 240, 423, 612, 693, 709, 745, 761, 770, 779, 811, 828, 832, 840, 844, 932, 948, 952, 956]
+const number = (n) => n.toLocaleString(ES ? 'es' : 'en')
+const money = (n) => (n < 0 ? '−$' : '$') + number(Math.abs(n))
+
+const SCENARIOS = [
+  ['Dullsville', 1900, L('Nothing ever happens here. Make it a metropolis in 30 years.', 'Aquí nunca pasa nada. Hazla metrópolis en 30 años.')],
+  ['San Francisco', 1906, L('The great earthquake. Rebuild to a metropolis in 5 years.', 'El gran terremoto. Reconstruye hasta metrópolis en 5 años.')],
+  ['Hamburg', 1944, L('The bombing. Rebuild to a metropolis in 5 years.', 'El bombardeo. Reconstruye hasta metrópolis en 5 años.')],
+  ['Bern', 1965, L('Traffic chokes the city. Clear the roads in 10 years.', 'El tráfico ahoga la ciudad. Despéjalo en 10 años.')],
+  ['Tokyo', 1957, L('A monster smells the pollution. Win the people back in 5 years.', 'Un monstruo huele la contaminación. Recupera a la gente en 5 años.')],
+  ['Detroit', 1972, L('Crime rules the streets. Bring it down in 10 years.', 'El crimen manda en las calles. Redúcelo en 10 años.')],
+  ['Boston', 2010, L('The reactor melts down. Win the people back in 5 years.', 'El reactor se funde. Recupera a la gente en 5 años.')],
+  ['Rio de Janeiro', 2047, L('The sea is rising. Keep the city standing for 10 years.', 'El mar sube. Mantén la ciudad en pie 10 años.')],
+]
+const SCENARIO_FILES = 'dullsville san_francisco hamburg bern tokyo detroit boston rio_de_janeiro'.split(' ')
+
+// Pictures: the letters of ART are the 14 colours and the empty point
+
+const COLORS = 'cc7f663f3f3f7f7f7f6666e600000000e600bfbfbf007f00997f4cffffff0000e6ffff00ff0000ff7f00'.match(/../g).map((h) => parseInt(h, 16))
+const TILES = 956
+const KINDS = [0, [32, 5], [32, 8], [48, 11], [48, 8], [48, 16], [48, 3], [48, 6]] // size and frames of each sprite
+const paint = (out, i, letter) => {
+  const c = letter * 3
+  if (letter < 14) { out[i] = COLORS[c]; out[i + 1] = COLORS[c + 1]; out[i + 2] = COLORS[c + 2]; out[i + 3] = 255 }
+}
+const $ = (id) => document.getElementById(id)
+const sheet = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c }
+const average = new Uint32Array(1024), tiles = sheet(512, 512), figures = sheet(768, 336), shadows = sheet(768, 336)
+{
+  const g = tiles.getContext('2d'), im = g.createImageData(512, 512), k = figures.getContext('2d'), fm = k.createImageData(768, 336)
+  let n = 0
+  for (let t = 0; t < TILES; t++) {
+    const sum = [0, 0, 0]
+    for (let x = 0; x < 16; x++) for (let y = 0; y < 16; y++) {
+      const i = (((t >> 5) * 16 + y) * 512 + (t & 31) * 16 + x) * 4
+      paint(im.data, i, ART.charCodeAt(n++) - 97)
+      for (let c = 0; c < 3; c++) sum[c] += im.data[i + c]
+    }
+    average[t] = 0xff000000 | (sum[2] >> 8) << 16 | (sum[1] >> 8) << 8 | sum[0] >> 8
+  }
+  for (let t = TILES; t < 1024; t++) average[t] = average[414 + (t - TILES) % 9]
+  for (let i = 1; i < 8; i++) for (let f = 0; f < KINDS[i][1]; f++)
+    for (let x = 0; x < KINDS[i][0]; x++) for (let y = 0; y < KINDS[i][0]; y++) paint(fm.data, (((i - 1) * 48 + y) * 768 + f * 48 + x) * 4, ART.charCodeAt(n++) - 97)
+  g.putImageData(im, 0, 0); k.putImageData(fm, 0, 0)
+  const d = shadows.getContext('2d')
+  d.drawImage(figures, 0, 0); d.globalCompositeOperation = 'source-in'; d.fillStyle = '#0005'; d.fillRect(0, 0, 768, 336)
+}
+
+// The whole city lies painted in `town`, 16 points to a cell; only the cells that change are painted again
+
+const canvas = $('view'), pen = canvas.getContext('2d', { alpha: false })
+const town = sheet(W * 16, H * 16), brush = town.getContext('2d', { alpha: false }), shown = new Int16Array(W * H).fill(-1)
+const look = (v, blink) => {
+  const t = v & 1023
+  return blink && (v & 0x8400) === 0x400 ? 827 : t < TILES ? t : 414 + (t - TILES) % 9 // a zone without power flashes
+}
+const put = (g, t, x, y) => g.drawImage(tiles, (t & 31) * 16, (t >> 5) * 16, 16, 16, x * 16, y * 16, 16, 16)
+const paintTown = (blink) => {
+  const m = map()
+  for (let i = 0; i < 12000; i++) {
+    const t = look(m[i], blink)
+    if (t !== shown[i]) { shown[i] = t; put(brush, t, i / H | 0, i % H) }
+  }
+}
+
+// Layers: name, field, size of a block, number type, factor
+
+const LAYERS = [[L('Map', 'Mapa')], [L('Traffic', 'Tráfico'), 'traffic', 2], [L('Pollution', 'Contaminación'), 'pollution', 2, 1.6], [L('Crime', 'Crimen'), 'crime', 2, 1.2],
+  [L('Population', 'Población'), 'pop_density', 2, 1.4], [L('Losing people', 'Se vacía'), 'growth', 8, -2.5], [L('Growing', 'Crece'), 'growth', 8, 2.5], [L('Land value', 'Valor del suelo'), 'land_value', 2, 1.2],
+  [L('Police', 'Policía'), 'police_effect_map', 8, .25], [L('Power', 'Electricidad'), 'power', 1, 255], [L('Fire stations', 'Bomberos'), 'fire_effect_map', 8, .25]]
+let layer = 0
+const veil = sheet(120, 100)
+const heat = (v) => (layer < 6 ? [255 - v * .1, 230 - v * .85, 50 - v * .1] : [50 + v * .1, 90 + v * .65, 255 - v * .5])
+const paintVeil = () => {
+  const [, field, block, factor = 1] = LAYERS[layer]
+  if (!field) return
+  const h = Math.ceil(H / block), w = Math.ceil(W / block), from = view(block > 2 ? Int16Array : Uint8Array, C + AT[field], w * h), m = map()
+  veil.width = w; veil.height = h
+  const g = veil.getContext('2d'), im = g.createImageData(w, h)
+  for (let i = 0; i < w * h; i++) {
+    const v = Math.max(0, Math.min(255, from[i] * factor)), o = ((i % h) * w + (i / h | 0)) * 4
+    if (field === 'power') { if (m[i] & 0x4000) im.data.set(v ? [255, 225, 77, 200] : [255, 60, 45, 200], o) } else { im.data.set(heat(v), o); im.data[o + 3] = Math.min(215, v * 4) }
+  }
+  g.putImageData(im, 0, 0)
+}
+
+// Where we look: the middle in cells, and points of the screen for a cell
+
+const eye = { x: 60, y: 50, z: 24, tx: 60, ty: 50, tz: 24 }
+let ratio = 1, shake = 0
+const least = () => Math.min(innerWidth / 130, innerHeight / 110)
+const limit = () => {
+  eye.tz = Math.max(least(), Math.min(96, eye.tz)); eye.tx = Math.max(0, Math.min(W, eye.tx)); eye.ty = Math.max(0, Math.min(H, eye.ty))
+}
+const cellAt = (px, py, e = eye) => [e.x + (px - innerWidth / 2) / e.z, e.y + (py - innerHeight / 2) / e.z]
+const zoomAt = (px, py, f) => {
+  const z = eye.tz; eye.tz *= f; limit()
+  const k = 1 / z - 1 / eye.tz
+  eye.tx += (px - innerWidth / 2) * k; eye.ty += (py - innerHeight / 2) * k; limit()
+}
+const lookAt = (x, y, z) => { eye.tx = x; eye.ty = y; if (z) eye.tz = z; limit() }
+
+// Tools: number in the engine, name, first tile, tiles to a side
+
+const HAND = -1, QUERY = 5, DOZER = 7, ROAD = 9
+const TOOLS = [[HAND, L('Move', 'Mover')], [DOZER, L('Bulldozer', 'Excavadora'), 0, 1, 'B'], [ROAD, L('Road', 'Carretera'), 66, 1, 'R'], [8, L('Rail', 'Vía de tren'), 226, 1, 'T'], [6, L('Power line', 'Línea eléctrica'), 210, 1, 'P'], [11, L('Park', 'Parque'), 840, 1, 'K'],
+  [0, L('Homes', 'Viviendas'), 240, 3, '1'], [1, L('Shops', 'Comercios'), 423, 3, '2'], [2, L('Industry', 'Industria'), 612, 3, '3'], [4, L('Police station', 'Policía'), 770, 3, '4'], [3, L('Fire station', 'Bomberos'), 761, 3, '5'], [10, L('Stadium', 'Estadio'), 779, 4, '6'],
+  [13, L('Coal power plant', 'Central de carbón'), 745, 4, '7'], [14, L('Nuclear power plant', 'Central nuclear'), 811, 4, '8'], [12, L('Seaport', 'Puerto'), 693, 4, '9'], [15, L('Airport', 'Aeropuerto'), 709, 6, '0'], [QUERY, L('What is this?', '¿Qué es esto?'), 0, 1, 'Q']]
+const COST = { 0: 100, 1: 100, 2: 100, 3: 500, 4: 500, 6: 5, 7: 1, 8: 20, 9: 10, 10: 5000, 11: 10, 12: 3000, 13: 3000, 14: 5000, 15: 10000 }
+let tool = TOOLS[0]
+const icon = (first, n) => {
+  const c = sheet(n * 16, n * 16), g = c.getContext('2d')
+  for (let i = 0; i < n * n; i++) put(g, first + i, i % n, i / n | 0)
+  return c
+}
+const drawn = (path) => {
+  const c = sheet(32, 32), g = c.getContext('2d')
+  g.strokeStyle = '#e9e6df'; g.lineWidth = 2.5; g.lineJoin = g.lineCap = 'round'; g.stroke(new Path2D(path))
+  return c
+}
+const PATHS = { [HAND]: 'M16 4v24M4 16h24M12 8l4-4 4 4M12 24l4 4 4-4M8 12l-4 4 4 4M24 12l4 4-4 4', [DOZER]: 'M4 24h16M4 20h16v8H4zM8 20v-8h8v8M20 24h4M25 14c4 4 4 10 0 14', [QUERY]: 'M11 12c0-8 11-8 11 0 0 5-6 4-6 9M16 26v1' }
+
+// Doing things
+
+let ghostTool = null, drag = null, pointer = null
+const COPY = () => view(Uint8Array, GHOST, SIZE).set(view(Uint8Array, C, SIZE))
+/** Uses the tool on the city c along what was dragged; gives the worst answer of the engine. */
+const use = (c, t, a, b) => {
+  const [n, , , size] = t
+  if (n < 0 || n === QUERY) return 0
+  if (size > 1) return E.city_drag(c, n, ...b, ...b)
+  let r = 1
+  if (n === DOZER || n === 11) {
+    for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) {
+      const v = map(c)[x * H + y], s = E.city_drag(c, n, x, y, x, y)
+      if (s < 1 && (v || n === 11) && (s === -2 || (a[0] === b[0] && a[1] === b[1]))) r = s
+    }
+    return r
+  }
+  const wide = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]), turn = wide ? [b[0], a[1]] : [a[0], b[1]]
+  r = E.city_drag(c, n, ...a, ...turn)
+  if (turn[0] !== b[0] || turn[1] !== b[1]) r = Math.min(r, E.city_drag(c, n, ...turn, ...b))
+  return r
+}
+const cell = (px, py) => { const [x, y] = cellAt(px, py); return [Math.floor(x), Math.floor(y)] }
+let result = 0, price = 0
+const ghost = [] // place and tile of every cell that the tool would change
+const preview = () => {
+  ghostTool = null; result = 0
+  if (!pointer || tool[0] < 0 || (pointer.touch && !drag)) return hint()
+  const b = cell(pointer.x, pointer.y), a = drag || b
+  if (!on(...b)) return hint()
+  ghostTool = { a, b }
+  if (tool[0] !== QUERY) {
+    COPY()
+    result = use(GHOST, tool, a, b); price = get('funds') - get('funds', GHOST)
+    ghost.length = 0
+    if (result > 0) { const m = map(), k = map(GHOST); for (let i = 0; i < 12000; i++) if (m[i] !== k[i]) ghost.push(i, look(k[i])) }
+  }
+  hint()
+}
+const hint = () => {
+  const [n, name, , , key] = tool, h = $('hint')
+  h.className = ghostTool && n !== QUERY && result < 1 ? 'bad' : ''
+  const why = result === -2 ? L('not enough money', 'no hay dinero') : result === -1 ? L('clear the ground first', 'despeja antes el terreno') : L('not possible here', 'aquí no se puede')
+  h.innerHTML = n < 0 ? '' : `${name} <b>${ghostTool && n !== QUERY ? (result < 1 ? why : money(price)) : COST[n] ? money(COST[n]) : ''}</b>`
+}
+const commit = () => {
+  if (!ghostTool) return
+  const { a, b } = ghostTool
+  if (tool[0] === QUERY) return query(...b)
+  const r = use(C, tool, a, b)
+  if (r < 1) { sound('no'); if (r) news(r === -2 ? 33 : 34) } else sound(tool[0] === DOZER ? 'doze' : tool[3] > 1 ? 'build' : 'lay')
+  readEvents(); changed = true; preview(); status()
+}
+const choose = (t) => {
+  tool = t; drag = null
+  for (const b of $('tools').children) { b.classList.toggle('on', b.tool === t); b.setAttribute('aria-pressed', b.tool === t) }
+  canvas.style.cursor = t[0] < 0 ? 'grab' : 'crosshair'; preview()
+}
+
+// Pointers: one paints or moves, two move and zoom
+
+const touches = new Map()
+let moved = null
+canvas.onpointerdown = (e) => {
+  canvas.setPointerCapture(e.pointerId); canvas.focus({ preventScroll: true }); wake()
+  touches.set(e.pointerId, e)
+  if (touches.size === 2) { drag = null; moved = true; preview(); return }
+  pointer = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }
+  if (e.button || tool[0] < 0 || touches.size > 2) { moved = true; return }
+  drag = cell(e.clientX, e.clientY); preview()
+}
+canvas.onpointermove = (e) => {
+  const old = touches.get(e.pointerId)
+  if (old && touches.size === 2) {
+    const other = [...touches.values()].find((t) => t.pointerId !== e.pointerId)
+    const d = (a) => Math.hypot(a.clientX - other.clientX, a.clientY - other.clientY)
+    eye.tx -= (e.clientX - old.clientX) / 2 / eye.z; eye.ty -= (e.clientY - old.clientY) / 2 / eye.z
+    zoomAt((e.clientX + other.clientX) / 2, (e.clientY + other.clientY) / 2, d(e) / Math.max(1, d(old)))
+  } else if (old && moved) {
+    lookAt(eye.tx - (e.clientX - old.clientX) / eye.z, eye.ty - (e.clientY - old.clientY) / eye.z); eye.x = eye.tx; eye.y = eye.ty
+  }
+  if (old) touches.set(e.pointerId, e)
+  if (touches.size < 2) { pointer = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }; preview() }
+}
+canvas.onpointerup = canvas.onpointercancel = (e) => {
+  touches.delete(e.pointerId)
+  if (drag && e.type === 'pointerup') commit()
+  drag = null
+  if (!touches.size) moved = null
+  preview()
+}
+canvas.onpointerleave = () => { if (!drag) { pointer = null; preview() } }
+canvas.oncontextmenu = (e) => e.preventDefault()
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? .01 : e.deltaMode ? .05 : .0016))) }, { passive: false })
+const held = new Set()
+onkeydown = (e) => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return
+  if (e.key === 'Escape') { if (!$('panel').hidden) close(); else choose(TOOLS[0]); return }
+  if (!$('panel').hidden || e.ctrlKey || e.metaKey || e.altKey) return
+  if (/^Arrow/.test(e.key)) { held.add(e.key); e.preventDefault() }
+  if (e.key === ' ') { e.preventDefault(); setSpeed(speed ? 0 : lastSpeed) }
+  if (e.key === '+' || e.key === '=') zoomAt(innerWidth / 2, innerHeight / 2, 1.4)
+  if (e.key === '-') zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.4)
+  const t = TOOLS.find((t) => t[4] === e.key.toUpperCase())
+  if (t) choose(t)
+}
+onkeyup = (e) => held.delete(e.key)
+onblur = () => held.clear()
+
+// Sound, made here from noise and waves
+
+let audio = null, quiet = localStorage.bloodcityQuiet === '1'
+const wake = () => { if (!audio) try { audio = new AudioContext() } catch { quiet = true } audio?.resume() }
+const tone = (type, from, to, long, loud, wait = 0) => {
+  const t = audio.currentTime + wait, o = audio.createOscillator(), g = audio.createGain()
+  o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + long)
+  g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(.001, t + long)
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t + long)
+}
+const noise = (from, to, long, loud, wait = 0) => {
+  const n = audio.sampleRate * long, b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0), t = audio.currentTime + wait
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1
+  const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain()
+  s.buffer = b; f.type = 'lowpass'; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + long)
+  g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(.001, t + long)
+  s.connect(f).connect(g).connect(audio.destination); s.start(t)
+}
+const SOUNDS = {
+  lay: () => tone('square', 420, 260, .05, .05), build: () => { tone('triangle', 160, 90, .12, .3); tone('square', 520, 780, .09, .04, .06) },
+  doze: () => noise(1400, 200, .22, .25), no: () => { tone('square', 150, 140, .12, .08); tone('square', 110, 100, .2, .08, .14) },
+  128: () => { noise(3000, 60, .9, .5); tone('sine', 110, 30, .7, .4) }, 129: () => { noise(900, 40, 1.6, .6); tone('sine', 70, 22, 1.3, .5) },
+  130: () => { tone('sawtooth', 196, 194, .3, .07); tone('sawtooth', 247, 245, .3, .07); tone('sawtooth', 196, 194, .5, .07, .4) }, 131: () => tone('sawtooth', 98, 92, 1.8, .12),
+  132: () => { tone('sawtooth', 90, 320, .5, .25); tone('sawtooth', 320, 60, 1.1, .25, .5); noise(1200, 300, 1.4, .15) }, 133: () => { for (let i = 0; i < 9; i++) noise(700, 200, .06, .12, i * .08) },
+  siren: () => { for (let i = 0; i < 3; i++) { tone('sine', 620, 1180, .4, .08, i * .8); tone('sine', 1180, 620, .4, .08, i * .8 + .4) } }, win: () => [523, 659, 784, 1047].map((f, i) => tone('triangle', f, f * 1.001, .5, .2, i * .13)),
+}
+const last = {}
+const sound = (s) => {
+  if (quiet || !audio || audio.state !== 'running' || !SOUNDS[s] || performance.now() - (last[s] || -9999) < 250) return
+  last[s] = performance.now(); SOUNDS[s]()
+}
+
+// News
+
+let seen = 0
+const said = {}
+const news = (id, x = -1, y = -1) => {
+  if (performance.now() - (said[id] || -99999) < 6000) return
+  said[id] = performance.now()
+  const b = document.createElement('button'), box = $('news')
+  b.className = 'msg' + ((id > 19 && id < 28) || id === 29 || id === 30 || id > 41 && id < 45 || id === 48 ? ' hot' : (id > 34 && id < 40) || id === 47 ? ' nice' : '')
+  b.textContent = MESSAGES[id]
+  b.onclick = () => { if (on(x, y)) lookAt(x, y, Math.max(eye.tz, 28)); b.remove() }
+  box.append(b)
+  while (box.children.length > 3) box.firstChild.remove()
+  setTimeout(() => b.remove(), 9000)
+}
+const readEvents = () => {
+  const n = get('event_count') >>> 0, ring = view(Uint32Array, C + AT.events, 32)
+  if (n - seen > 32 || n < seen) seen = Math.max(0, n - 32)
+  for (; seen < n; seen++) {
+    const e = ring[seen % 32], id = e & 255, x = (e >> 16 & 255) - 1, y = (e >>> 24) - 1
+    if (id === 140) { shake = 1.6; sound(129) } else if (id === 141) { setSpeed(0); budget() } else if (id === 142) end(false)
+    else if (id > 127) sound(id)
+    else {
+      if (id === 47) end(true)
+      if ((id > 19 && id < 28) || id === 43 || id === 30) sound('siren')
+      if (id !== 32) news(id, x, y)
+    }
+  }
+}
+
+// Time: ticks of the engine in a second; 768 are a year
+
+const SPEEDS = [0, 16, 64, 256, 1e9]
+let speed = 1, lastSpeed = 1, owed = 0, changed = true, counted = 0
+const setSpeed = (s) => {
+  if (s) lastSpeed = s
+  speed = s
+  ;[...$('speeds').children].forEach((b, i) => { b.classList.toggle('on', i === s); b.setAttribute('aria-pressed', i === s) })
+}
+const before = new Map()
+const advance = (dt) => {
+  if (!speed || !$('panel').hidden) return
+  owed = Math.min(owed + dt * SPEEDS[speed], SPEEDS[speed] * .1)
+  const each = Math.max(1, Math.round(SPEEDS[speed] / 16)), t0 = performance.now()
+  let n = Math.floor(owed)
+  owed -= n
+  if (!n) return
+  while (n > 1 && performance.now() - t0 < 9) { const k = Math.min(n - 1, 16); E.city_run(C, k, speed > 3 ? 16 : each > 16 ? 16 : each); n -= k; counted += k }
+  before.clear(); for (const s of sprites()) before.set(s.id, s)
+  E.city_run(C, 1, counted++ % each ? 2 : 1)
+  changed = true; readEvents()
+}
+const sprites = function* () {
+  const at = C + AT.sprites
+  for (let i = get('sprite_list'), n = 0; i > 0 && n < 200; n++) {
+    const s = view(Int32Array, at + (i - 1) * SPRITE_SIZE, SPRITE_SIZE / 4), f = (k) => s[SPRITE[k] / 4]
+    if (f('frame') > 0) yield { id: i + ':' + f('kind'), kind: f('kind'), frame: f('frame'), x: f('x'), y: f('y') }
+    i = f('next')
+  }
+}
+const OFFSET = [0, [32, -16], [32, -16], [24, 0], [32, -16], [24, 0], [24, 0], [24, 0]]
+
+const draw = (now) => {
+  const w = Math.round(innerWidth * ratio), h = Math.round(innerHeight * ratio)
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+  const blink = now % 1200 < 600
+  if (changed || blink !== draw.blink) { paintTown(blink); draw.blink = blink; if (changed) paintVeil(); changed = false }
+  const k = eye.z * ratio / 16
+  pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = '#0d0f17'; pen.fillRect(0, 0, w, h)
+  pen.imageSmoothingEnabled = k < 1; pen.imageSmoothingQuality = 'medium'
+  pen.setTransform(k, 0, 0, k, Math.round(w / 2 - (eye.x + shake * (Math.random() - .5)) * 16 * k), Math.round(h / 2 - (eye.y + shake * (Math.random() - .5)) * 16 * k))
+  pen.drawImage(town, 0, 0)
+  if (layer) {
+    pen.fillStyle = '#0d0f1799'; pen.fillRect(0, 0, W * 16, H * 16)
+    const block = LAYERS[layer][2]
+    pen.imageSmoothingEnabled = block > 1; pen.drawImage(veil, 0, 0, veil.width * block * 16, veil.height * block * 16); pen.imageSmoothingEnabled = k < 1
+  }
+  const g = ghostTool
+  if (g) {
+    const s = tool[3], ask = tool[0] === QUERY, bad = result < 1 && !ask
+    if (!bad && !ask) {
+      for (let i = 0; i < ghost.length; i += 2) put(pen, ghost[i + 1], ghost[i] / H | 0, ghost[i] % H)
+      pen.fillStyle = `rgba(255,255,255,${.18 + .1 * Math.sin(now / 160)})`
+      for (let i = 0; i < ghost.length; i += 2) pen.fillRect((ghost[i] / H | 0) * 16, ghost[i] % H * 16, 16, 16)
+    }
+    const [x, y] = s > 1 ? [g.b[0] - 1, g.b[1] - 1] : [Math.min(g.a[0], g.b[0]), Math.min(g.a[1], g.b[1])]
+    const box = [x * 16, y * 16, (s > 1 ? s : Math.abs(g.a[0] - g.b[0]) + 1) * 16, (s > 1 ? s : Math.abs(g.a[1] - g.b[1]) + 1) * 16]
+    if (bad) { pen.fillStyle = '#ff332266'; pen.fillRect(...box) }
+    pen.strokeStyle = bad ? '#ff5a4d' : '#fff'; pen.lineWidth = 2 / k; pen.strokeRect(...box)
+  }
+  const part = speed && speed < 3 ? Math.min(1, owed) : 1
+  for (const s of [...sprites()].reverse()) {
+    const [ox, oy] = OFFSET[s.kind], big = KINDS[s.kind][0], b = before.get(s.id)
+    const near = b && Math.abs(b.x - s.x) + Math.abs(b.y - s.y) < 40
+    const x = (near ? b.x + (s.x - b.x) * part : s.x) + ox, y = (near ? b.y + (s.y - b.y) * part : s.y) + oy
+    const from = [(Math.min(s.frame, KINDS[s.kind][1]) - 1) * 48, (s.kind - 1) * 48, big, big]
+    if (s.kind === 2 || s.kind === 3) pen.drawImage(shadows, ...from, x + 9, y + 14, big, big)
+    pen.drawImage(figures, ...from, x, y, big, big)
+  }
+}
+
+// The small map and the numbers
+
+const small = (c, target) => {
+  const g = target.getContext('2d'), im = g.createImageData(W, H), px = new Uint32Array(im.data.buffer), m = map(c)
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) px[y * W + x] = average[m[x * H + y] & 1023]
+  g.putImageData(im, 0, 0)
+  return g
+}
+const miniMap = () => {
+  const g = small(C, $('mini')), w = innerWidth / eye.z, h = innerHeight / eye.z
+  g.strokeStyle = '#fff'; g.lineWidth = 1
+  g.strokeRect(Math.round(eye.x - w / 2) + .5, Math.round(eye.y - h / 2) + .5, Math.round(w) - 1, Math.round(h) - 1)
+}
+{
+  const go = (e) => { if (e.buttons) { const r = $('mini').getBoundingClientRect(); lookAt((e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H) } }
+  $('mini').onpointerdown = (e) => { $('mini').setPointerCapture(e.pointerId); go(e) }
+  $('mini').onpointermove = go
+}
+let cityName = 'BloodCity'
+const text = (id, s) => { if ($(id).textContent !== s) $(id).textContent = s }
+const status = () => {
+  text('name', cityName); text('date', `${MONTHS[get('city_month')]} ${get('city_year')}`); text('funds', money(get('funds'))); $('funds').classList.toggle('neg', get('funds') < 0)
+  text('pop', number(Math.max(0, get('city_pop_last'))))
+  const g = $('rci').firstChild.getContext('2d')
+  g.clearRect(0, 0, 58, 34); g.font = '700 10px system-ui'; g.textAlign = 'center'
+  ;[['res_valve', 2000, '#4ee06a', L('H', 'V')], ['com_valve', 1500, '#7f8dff', L('S', 'C')], ['ind_valve', 1500, '#ffe14d', 'I']].forEach(([f, most, color, letter], i) => {
+    const v = get(f) / most, x = 4 + i * 18
+    g.fillStyle = '#2a3046'; g.fillRect(x, 1, 14, 32); g.fillStyle = color; const h = Math.abs(v) * 16
+    g.fillRect(x, v > 0 ? 17 - h : 17, 14, h); g.fillStyle = '#fff'; g.fillText(letter, x + 7, 21)
+  })
+}
+
+// Windows
+
+const panel = (html, wide) => {
+  const p = $('panel')
+  p.innerHTML = `<div class="box" role="dialog" aria-modal="true"${wide ? ` style="width:min(${wide}px,100%)"` : ''}>${html}</div>`; p.hidden = false
+  p.querySelectorAll('[data-do]').forEach((b) => (b.onclick = () => ACTIONS[b.dataset.do](b.dataset.with, b)))
+  p.querySelector('button,input')?.focus({ preventScroll: true })
+}
+const close = () => { $('panel').hidden = true; status() }
+$('panel').onpointerdown = (e) => { if (e.target === $('panel') && started) close() }
+const button = (what, label, extra = '', kind = '') => `<button class="b ${kind}" data-do="${what}" data-with="${extra}">${label}</button>`
+const safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`)
+let started = false, seed = 0, level = 0
+
+const title = () => panel(`<h1>BloodCity</h1><p class="lead">${L('The city game of 1989, whole, in one small page.', 'El juego de ciudades de 1989, entero, en una página pequeña.')}</p>
+  <div class="row">${localStorage.bloodcity ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodcity ? '' : 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}</div>
+  ${started ? `<div class="row">${button('budget', L('Budget', 'Presupuesto'))}${button('people', L('Opinion', 'Opinión'))}${button('graphs', L('Graphs', 'Gráficas'))}${button('disasters', L('Disasters', 'Desastres'))}</div>
+  <div class="row">${button('save', L('Save a file', 'Guardar archivo'))}${button('link', L('Copy a link to this city', 'Copiar enlace a esta ciudad'))}${button('quiet', quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí'))}${button('close', L('Back to the city', 'Volver a la ciudad'))}</div>` : ''}
+  <p>${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. GPL-3.0-or-later. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. GPL-3.0-or-later. Sin relación con Electronic Arts.')}</p>`)
+const fresh = () => {
+  seed = (Math.random() * 1e6) | 0
+  panel(`<h2>${L('New city', 'Ciudad nueva')}</h2><canvas id="land" width="120" height="100"></canvas>
+    <input type="text" id="called" maxlength="30" value="${safe(L('New Town', 'Villa Nueva'))}" aria-label="${L('Name', 'Nombre')}">
+    <div class="row" id="levels">${LEVELS.map((l, i) => button('level', `${l} · ${money([20000, 10000, 5000][i])}`, i, i === level ? 'on' : '')).join('')}</div>
+    <div class="row">${button('found', L('Build here', 'Construir aquí'), '', 'go')}${button('other', L('Other land', 'Otro terreno'))}${button('title', L('Back', 'Volver'))}</div>`, 520)
+  land()
+}
+const land = () => { zero(GHOST); E.city_generate(GHOST, seed, level); small(GHOST, $('land')) }
+const begin = (name) => {
+  cityName = name; started = true; seen = get('event_count') >>> 0; changed = true; before.clear(); owed = 0; lookAt(60, 50, Math.max(least() * 1.15, 14)); close(); setSpeed(1); hello = true
+}
+let hello = false
+const budget = () => {
+  const row = (label, id, value) => `<tr><td>${label}</td><td id="${id}">${value}</td></tr>`
+  const part = (label, i, k) => `<div><label>${label} <b id="p${i}"></b><input type="range" min="0" max="100" value="${Math.round(view(Float32Array, C + AT[k + '_percent'], 1)[0] * 100)}" data-part="${i}"></label></div>`
+  panel(`<h2>${L('Budget', 'Presupuesto')} ${get('city_year')}</h2><label>${L('Taxes', 'Impuestos')} <b id="tax"></b><input type="range" min="0" max="20" value="${get('city_tax')}" id="taxes"></label>
+    ${part(L('Roads and rails', 'Carreteras y vías'), 0, 'road')}${part(L('Police', 'Policía'), 1, 'police')}${part(L('Fire stations', 'Bomberos'), 2, 'fire')}
+    <table>${row(L('Taxes collected last year', 'Impuestos del último año'), 'b0', '')}${row(L('Spending', 'Gasto'), 'b1', '')}${row(L('Result', 'Resultado'), 'b2', '')}${row(L('Funds', 'Fondos'), 'b3', '')}</table>
+    <div class="row"><button class="b${flag('auto_budget') ? ' on' : ''}" data-do="auto">${L('Pay every year without asking', 'Pagar cada año sin preguntar')}</button>${button('go', L('Done', 'Listo'), '', 'go')}</div>`, 520)
+  const show = () => {
+    $('tax').textContent = get('city_tax') + ' %'
+    const spent = ['road', 'police', 'fire'].map((k, i) => { const p = view(Float32Array, C + AT[k + '_percent'], 1)[0], f = get(k + '_fund'); $('p' + i).textContent = `${Math.round(p * 100)} % · ${money(Math.trunc(f * p))}`; return Math.trunc(f * p) }).reduce((a, b) => a + b)
+    $('b0').textContent = money(get('tax_fund')); $('b1').textContent = money(spent); $('b2').textContent = money(get('tax_fund') - spent); $('b3').textContent = money(get('funds'))
+  }
+  $('taxes').oninput = (e) => { set('city_tax', +e.target.value); show() }
+  $('panel').querySelectorAll('[data-part]').forEach((r) => (r.oninput = () => { E.city_fund(C, +r.dataset.part, +r.value); show() }))
+  show()
+}
+const people = () => {
+  const votes = view(Int32Array, C + AT.votes, 11), worst = [...view(Int32Array, C + AT.problems, 4)].filter((p) => p < 7)
+  const row = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`
+  panel(`<h2>${L('What people think', 'Qué opina la gente')}</h2><p class="lead">${L(`${get('city_yes')} % say the mayor does a good job.`, `El ${get('city_yes')} % aprueba a su alcalde.`)}</p>
+    <table>${worst.map((p) => row(PROBLEMS[p], votes[p] + ' %')).join('')}</table><p>${L('The year in numbers', 'El año en números')}</p>
+    <table>${row(L('Population', 'Población'), number(Math.max(0, get('city_pop'))))}${row(L('Change', 'Cambio'), number(get('city_pop_delta')))}${row(L('Size', 'Tamaño'), CLASSES[get('city_class')])}${row(L('Assessed value', 'Valor'), money(get('assessed_value')))}${row(L('Level', 'Dificultad'), LEVELS[get('level')])}${row(L('Score', 'Puntuación'), `${get('city_score')} (${get('city_score_delta') > 0 ? '+' : ''}${get('city_score_delta')})`)}</table>
+    <div class="row">${button('close', L('Done', 'Listo'), '', 'go')}</div>`, 480)
+}
+const LINES = [['res_hist', '#4ee06a', L('Homes', 'Viviendas')], ['com_hist', '#7f8dff', L('Shops', 'Comercios')], ['ind_hist', '#ffe14d', L('Industry', 'Industria')], ['money_hist', '#ffffff', L('Cash flow', 'Caja')], ['crime_hist', '#ff5a4d', L('Crime', 'Crimen')], ['pollution_hist', '#cc7f66', L('Pollution', 'Contaminación')]]
+const graphs = (from = 0) => {
+  from = +from || 0
+  const most = Math.max(1, ...LINES.slice(0, 3).flatMap(([f]) => [...view(Int16Array, C + AT[f] + from * 2, 120)]))
+  const line = ([f, color], i) => `<polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${[...view(Int16Array, C + AT[f] + from * 2, 120)].map((v, k) => `${(119 - k) * 5},${(200 - v / (i < 3 ? most : 256) * 196).toFixed(1)}`).join(' ')}"/>`
+  panel(`<h2>${L('Graphs', 'Gráficas')}</h2><svg viewBox="0 0 595 202" style="width:100%;background:var(--ink2);border-radius:4px">${LINES.map(line).join('')}</svg>
+    <div class="row">${LINES.map(([, c, n]) => `<span><b style="color:${c}">━</b> ${n}</span>`).join('')}</div>
+    <div class="row">${button('graphs', L('10 years', '10 años'), 0, from ? '' : 'on')}${button('graphs', L('120 years', '120 años'), 120, from ? 'on' : '')}${button('close', L('Done', 'Listo'), '', 'go')}</div>`)
+}
+const query = (x, y) => {
+  const t = map()[x * H + y] & 1023, at = (f, b) => view(b > 2 ? Int16Array : Uint8Array, C + AT[f], 12000 / b)[(x / b | 0) * Math.ceil(H / b) + (y / b | 0)]
+  const step = (v, ...names) => names[Math.max(0, Math.min(3, v))], land = at('land_value', 2), growth = at('growth', 8), dirt = at('pollution', 2)
+  const kind = t >= 916 && t < 932 ? 15 : GROUND_FROM.findLastIndex((f) => t >= f)
+  const row = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`
+  panel(`<h2>${GROUND[kind]}</h2><table>${row(L('Density', 'Densidad'), step(at('pop_density', 2) >> 6, ...list('Low|Medium|High|Very high', 'Baja|Media|Alta|Muy alta')))}
+    ${row(L('Land value', 'Valor del suelo'), step(land < 30 ? 0 : land < 80 ? 1 : land < 150 ? 2 : 3, ...list('Slum|Lower class|Middle class|High', 'Muy bajo|Bajo|Medio|Alto')))}
+    ${row(L('Crime', 'Crimen'), step(at('crime', 2) >> 6, ...list('Safe|Light|Moderate|Dangerous', 'Seguro|Leve|Moderado|Peligroso')))}
+    ${row(L('Pollution', 'Contaminación'), step(dirt > 0 && dirt < 64 ? 1 : dirt >> 6, ...list('None|Moderate|Heavy|Very heavy', 'Nula|Moderada|Alta|Muy alta')))}
+    ${row(L('Growth', 'Crecimiento'), step(growth < 0 ? 0 : !growth ? 1 : growth > 100 ? 3 : 2, ...list('Declining|Stable|Slow|Fast', 'En declive|Estable|Lento|Rápido')))}</table>
+    <div class="row">${button('close', L('Done', 'Listo'), '', 'go')}</div>`, 380)
+}
+const end = (won) => { sound(won ? 'win' : 'no'); panel(`<h2>${MESSAGES[won ? 47 : 48]}</h2><div class="row">${button('close', L('Keep governing', 'Seguir gobernando'), '', 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}</div>`, 460) }
+const say = (t) => { const b = document.createElement('div'); b.className = 'msg nice'; b.textContent = t; $('news').append(b); setTimeout(() => b.remove(), 5000) }
+
+// Keeping cities. A file is the original's .cty; the browser keeps the whole state.
+
+const squeeze = async (data, way) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(way)).arrayBuffer())
+const pack = async (data) => { const b = await squeeze(data, new CompressionStream('deflate-raw')); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '') }
+const unpack = (s) => squeeze(bytes(atob(s.replace(/-/g, '+').replace(/_/g, '/'))), new DecompressionStream('deflate-raw'))
+const saved = () => { E.city_save(C, BUFFER, FILE); return view(Uint8Array, BUFFER, FILE).slice() }
+const load = (file, name, scenario = 0) => {
+  if (file.length < FILE) return say(L('This is no city file.', 'Este archivo no es una ciudad.'))
+  view(Uint8Array, BUFFER, FILE).set(file.subarray(0, FILE)); zero(C); E.city_load(C, scenario, BUFFER, FILE); begin(name)
+}
+const keep = async () => { if (started) try { localStorage.bloodcity = JSON.stringify([SIZE, cityName, await pack(view(Uint8Array, C, SIZE).slice())]) } catch { /* no room */ } }
+const picker = document.createElement('input')
+picker.type = 'file'; picker.accept = '.cty'
+picker.onchange = async () => { const f = picker.files[0]; if (f) load(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.\w+$/, '')); picker.value = '' }
+
+const ACTIONS = {
+  title, fresh, budget, people, graphs, close, go: () => { close(); setSpeed(lastSpeed) },
+  level: (i, b) => { level = +i; for (const o of $('levels').children) o.classList.toggle('on', o === b); land() }, other: () => { seed = (Math.random() * 1e6) | 0; land() },
+  found: () => { const name = $('called').value.trim() || 'BloodCity'; zero(C); E.city_generate(C, seed, level); begin(name); news(45) },
+  resume: async () => { try { const [size, name, data] = JSON.parse(localStorage.bloodcity); if (size !== SIZE) throw 0; view(Uint8Array, C, SIZE).set(await unpack(data)); begin(name) } catch { delete localStorage.bloodcity; fresh() } },
+  scenarios: () => panel(`<h2>${L('Scenarios', 'Escenarios')}</h2><div class="grid">${SCENARIOS.map(([n, y, t], i) => `<button class="card" data-do="scenario" data-with="${i}"><b>${n}, ${y}</b><span>${t}</span></button>`).join('')}</div><div class="row">${button('title', L('Back', 'Volver'))}</div>`, 860),
+  scenario: async (i) => { try { load(new Uint8Array(await (await fetch(`cities/${SCENARIO_FILES[i]}.cty`)).arrayBuffer()), SCENARIOS[i][0], +i + 1) } catch { say(L('The scenario could not be loaded.', 'No se pudo cargar el escenario.')) } },
+  open: () => picker.click(), auto: (_, b) => b.classList.toggle('on', flag('auto_budget', flag('auto_budget') ? 0 : 1)),
+  disasters: () => panel(`<h2>${L('Disasters', 'Desastres')}</h2><div class="grid">${DISASTERS.map((d, i) => `<button class="card" data-do="disaster" data-with="${i}"><b>${d}</b></button>`).join('')}</div><div class="row"><button class="b${flag('disasters') ? ' on' : ''}" data-do="chance">${L('They also come by themselves', 'También ocurren solos')}</button>${button('close', L('Back', 'Volver'))}</div>`),
+  disaster: (i) => { E.city_disaster(C, +i); changed = true; close(); readEvents() }, chance: (_, b) => b.classList.toggle('on', flag('disasters', flag('disasters') ? 0 : 1)),
+  save: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([saved()])); a.download = cityName.replace(/[^\p{L}\d]+/gu, '_') + '.cty'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) },
+  link: async () => { const u = `${location.href.split('#')[0]}#${encodeURIComponent(cityName)}=${await pack(saved())}`; try { await navigator.clipboard.writeText(u); close(); say(L('Link copied.', 'Enlace copiado.')) } catch { prompt('Link', u) } },
+  quiet: (_, b) => { quiet = !quiet; localStorage.bloodcityQuiet = quiet ? '1' : ''; wake(); b.textContent = quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí') },
+}
+
+// The page
+
+for (const t of TOOLS) {
+  const b = document.createElement('button')
+  b.tool = t; b.title = `${t[1]}${COST[t[0]] ? ' · ' + money(COST[t[0]]) : ''}${t[4] ? ` (${t[4]})` : ''}`; b.setAttribute('aria-label', b.title)
+  b.append(PATHS[t[0]] ? drawn(PATHS[t[0]]) : icon(t[2], t[3])); b.onclick = () => { wake(); choose(t) }
+  $('tools').append(b)
+}
+;['❚❚', '▶', '▶▶', '▶▶▶', '⏭'].forEach((s, i) => {
+  const b = document.createElement('button')
+  b.className = 'b'; b.textContent = s; b.title = list('Pause|Slow|Normal|Fast|As fast as it goes', 'Pausa|Lento|Normal|Rápido|Lo más rápido posible')[i]; b.setAttribute('aria-label', b.title); b.onclick = () => setSpeed(i)
+  $('speeds').append(b)
+})
+{
+  const s = document.createElement('select')
+  s.setAttribute('aria-label', L('Layer', 'Capa')); LAYERS.forEach(([n], i) => s.add(new Option(n, i))); s.onchange = () => { layer = +s.value; changed = true; s.blur() }
+  $('layers').append(s)
+}
+$('menu').textContent = 'BLOODCITY'; $('menu').onclick = title; $('rci').onclick = budget; $('rci').title = L('What the city wants: homes, shops, industry', 'Lo que pide la ciudad: viviendas, comercios, industria')
+text('lDate', L('Date', 'Fecha')); text('lFunds', L('Funds', 'Fondos')); text('lPop', L('Population', 'Población'))
+const fit = () => { ratio = Math.min(devicePixelRatio || 1, 2); limit() }
+onresize = fit; fit()
+
+let then = performance.now(), slow = 0, stored = then
+const loop = (now) => {
+  const dt = Math.min(.1, (now - then) / 1000)
+  then = now
+  try { advance(dt) } catch (e) { console.error('engine', e, E.__blood_last_trap_ptr?.()); setSpeed(0); say(L('The engine stopped. Your last save is safe.', 'El motor se detuvo. Tu última partida guardada está a salvo.')) }
+  for (const k of held) { const d = dt * 900 / eye.z; lookAt(eye.tx + (k === 'ArrowRight') * d - (k === 'ArrowLeft') * d, eye.ty + (k === 'ArrowDown') * d - (k === 'ArrowUp') * d) }
+  const f = 1 - Math.exp(-dt * 14)
+  eye.x += (eye.tx - eye.x) * f; eye.y += (eye.ty - eye.y) * f; eye.z *= (eye.tz / eye.z) ** f
+  shake = shake > .02 ? shake * Math.exp(-dt * 1.5) : 0
+  draw(now)
+  if (now - slow > 200) { slow = now; status(); miniMap(); if (ghostTool && !drag) preview() }
+  if (now - stored > 20000) { stored = now; keep() }
+  requestAnimationFrame(loop)
+}
+addEventListener('visibilitychange', () => { if (document.hidden) keep() })
+zero(C); E.city_generate(C, 7, 0); choose(TOOLS[0]); setSpeed(1)
+const shared = location.hash.slice(1).match(/^(.*?)=(.+)$/)
+if (shared) unpack(shared[2]).then((f) => { load(f, decodeURIComponent(shared[1])); history.replaceState(0, '', location.pathname) }).catch(title)
+else title()
+requestAnimationFrame(loop)
+window.city = { get, set, E, C, eye, AT, map, setSpeed, load } // for the console and the checks

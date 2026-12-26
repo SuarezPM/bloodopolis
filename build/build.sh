@@ -21,4 +21,7 @@ pub fn city_hash(c: City) -> u64 {
 }
 END
 (cd out/check && "../../$BLOOD" build bloodcity.city_run $FLAGS -o ../check.wasm)
-ls -l out/*.wasm
+
+wasm-opt -Oz --all-features --strip-debug --strip-producers out/city.wasm -o out/city.wasm
+python3 build/page.py
+ls -l out/*.wasm out/index.html

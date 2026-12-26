@@ -1,22 +1,46 @@
 namespace bloodcity
 
-// What the page calls. The page owns the memory: a city is `city_size` zeroed bytes, aligned to 4.
-// Where each field lies is computed by build/layout.py, so reading a city needs no call.
+// What the page calls. The page owns the memory: a city is `SIZE` zeroed bytes (out/layout.mjs), aligned to 4.
+// The page reads the fields where they lie, and writes the simple ones (tax, speed) there too.
 
 @export("city_start")
 pub fn city_start(mut c: City, seed: u32) { c.start(seed) }
 
 @export("city_load")
-pub fn city_load(mut c: City, file: [u8]) { c.load(file) }
+pub fn city_load(mut c: City, scenario: i32, file: [u8]) {
+    if scenario > 0 { c.load_scenario(scenario, file) } else { c.load(file) }
+}
 
 @export("city_save")
 pub fn city_save(mut c: City, mut file: [u8]) { c.save(mut file) }
 
-/// `steps` ticks; the moving tiles take one step for each of them.
+@export("city_generate")
+pub fn city_generate(mut c: City, seed: i32, level: i32) {
+    c.set_level(level)
+    c.generate(seed)
+}
+
+/// `steps` ticks; the tiles that move take a step after every `each` ticks.
 @export("city_run")
-pub fn city_run(mut c: City, steps: i32) {
-    for _ in 0i32..steps {
+pub fn city_run(mut c: City, steps: i32, each: i32) {
+    for i in 1i32..=steps {
         c.tick()
-        c.animate()
+        if i % each == 0 { c.animate() }
     }
 }
+
+@export("city_animate")
+pub fn city_animate(mut c: City) { c.animate() }
+
+/// 1 done, 0 not possible here, -1 bulldoze first, -2 not enough money.
+@export("city_drag")
+pub fn city_drag(mut c: City, tool: i32, x0: i32, y0: i32, x: i32, y: i32) -> i32 {
+    if x0 == x && y0 == y { c.tool(tool, x, y) } else { c.drag(tool, x0, y0, x, y) }
+}
+
+/// Roads, police or fire; percent 0 to 100.
+@export("city_fund")
+pub fn city_fund(mut c: City, what: i32, percent: i32) { c.set_funding(what, percent.to_f32() / 100.0) }
+
+@export("city_disaster")
+pub fn city_disaster(mut c: City, what: i32) { c.disaster(what) }

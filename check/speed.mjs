@@ -7,7 +7,7 @@ let ms = 0
 for (const f of cities) {
   const file = readFileSync(f), c = e.blood_alloc(SIZE, 16) >>> 0, p = e.blood_alloc(file.length, 16) >>> 0
   new Uint8Array(e.memory.buffer, c, SIZE).fill(0); new Uint8Array(e.memory.buffer, p, file.length).set(file)
-  e.city_start(c, 1); e.city_load(c, p, file.length); e.city_run(c, 768)
-  const t = performance.now(); e.city_run(c, 768 * years); ms += performance.now() - t
+  e.city_start(c, 1); e.city_load(c, 0, p, file.length); e.city_run(c, 768, 1)
+  const t = performance.now(); e.city_run(c, 768 * years, 4); ms += performance.now() - t
 }
 console.log(JSON.stringify({ cities: cities.length, years: +years, ms_per_city_year: +(ms / cities.length / years).toFixed(3), city_bytes: SIZE }))

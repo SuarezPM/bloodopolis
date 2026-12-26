@@ -21,14 +21,14 @@ for (const city of cities) {
     new Uint8Array(e.memory.buffer, c, SIZE).fill(0)
     new Uint8Array(e.memory.buffer, p, file.length).set(file)
     e.city_start(c, 1000000000)
-    e.city_load(c, p, file.length)
+    e.city_load(c, 0, p, file.length)
     new Int32Array(e.memory.buffer, c + AT.next_random, 1)[0] = +seed
     return { e, c, bytes: () => Buffer.from(e.memory.buffer, c, SIZE) }
   }
   const ship = await side('city.wasm'), check = await side('check.wasm')
   let bad = ''
   for (let t = -1; t < steps && !bad; t++) {
-    if (t >= 0) { ship.e.city_run(ship.c, 1); check.e.city_run(check.c, 1) }
+    if (t >= 0) { ship.e.city_run(ship.c, 1, 1); check.e.city_run(check.c, 1, 1) }
     const h = BigInt.asUintN(64, check.e.city_hash(check.c)).toString(16).padStart(16, '0')
     if (`${t} ${h}` !== native[t + 1]) bad = `hash after step ${t}: ${h}, native ${native[t + 1]}`
     else if (!ship.bytes().equals(check.bytes())) bad = `memory after step ${t}`
