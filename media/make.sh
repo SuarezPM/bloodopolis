@@ -22,6 +22,6 @@ case " $* " in *" film "*)
 esac
 case " $* " in *" pictures "*)
   mkdir -p labdata; Q=40 shoot wordmark docs/wordmark.webp & Q=42 WIDTH=1000 shoot strips docs/1989-or-blood.webp & Q=40 WIDTH=1000 shoot lands docs/same-land.webp & Q=42 WIDTH=1000 shoot monster docs/monster.webp & wait
-  shoot card "$work/card.png"; magick "$work/card.png" -colors 200 docs/social-card.png; python3 media/badges.py ;;
+  node media/card.mjs "$work/card.png"; magick "$work/card.png" -colors 200 docs/social-card.png; python3 media/badges.py ;;
 esac
 ls -l docs

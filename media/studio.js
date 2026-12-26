@@ -89,6 +89,8 @@ export const WORD = (() => {
   return out
 })()
 export const WORD_W = 29, WORD_H = 11
+/** What a block of w by h throws on the red, as on the title of the game: a third of a block down and to the right. Paint all of them before the blocks. */
+export const shade = (g, x, y, w, h) => { g.fillStyle = DARK; g.fillRect(x + w / 3, y + h / 3, w + .5, h + .5) }
 export const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
 export const mix = (a, b, t) => a + (b - a) * t
 /** The built part of a town, 84 by 70 cells, as the first arguments of drawImage: a small block shows more of it. */

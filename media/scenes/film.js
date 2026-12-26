@@ -1,6 +1,6 @@
 // The film. No interface and no words: a city begins, a country bursts out of it, monsters come, and the cities write their name.
 // Cut to Grieg's "In the Hall of the Mountain King" (media/film.sh); times are seconds of that recording.
-import { DARK, RED, Town, WORD, WORD_H, WORD_W, ease, mix, part, sheet } from '/media/studio.js'
+import { DARK, RED, Town, WORD, WORD_H, WORD_W, ease, mix, part, shade, sheet } from '/media/studio.js'
 export const W = 1280, H = 720, FPS = 30, T0 = 88.35, END = 152, LENGTH = Math.round((END - T0) * FPS)
 const ALL = 'orla vico ziggy atom street village rings garden rail superbloc mabel police rex smoke twins otto ines brann harbour abacus ledger miser gamble untaxed planner'.split(' ')
 const LAND = 7919, on = (t) => Math.round((t - T0) * FPS)
@@ -77,8 +77,10 @@ const word = { // the name
   from: 147.89, async open() { this.t = await Promise.all(WORD.map((b, i) => Town.open({ seed: 100 + i * 37, mayor: ALL[i * 7 % 25], grain: 4 }))); for (const t of this.t) t.run(768 * 6) },
   draw(g, s, n, long) {
     g.fillStyle = RED; g.fillRect(0, 0, W, H); const U = 40, V = U * 5 / 6
+    const come = (b) => ease((s * 1.5 - (b.row ? .55 : 0) - b.letter * .06) / .28)
+    for (const b of WORD) { const k = come(b); g.globalAlpha = k; if (k > 0) shade(g, W / 2 + (b.x - WORD_W / 2) * U, H / 2 + (b.y - WORD_H / 2) * V, U, V) }
     WORD.forEach((b, i) => {
-      const k = ease((s * 1.5 - (b.row ? .55 : 0) - b.letter * .06) / .28); if (k <= 0) return
+      const k = come(b); if (k <= 0) return
       this.t[i].run(48); g.globalAlpha = k; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'
       const d = (1 - k) * 60; g.drawImage(...part(this.t[i]), W / 2 + (b.x - WORD_W / 2) * U, H / 2 + (b.y - WORD_H / 2) * V + 0 - d, U + .5, V + .5)
     })
