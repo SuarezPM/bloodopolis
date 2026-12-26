@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The badges: dark at the left, Blood's red at the right, text as outlines. Numbers come from the build (SIZES.md) and the sources.
+"""The badges: dark at the left, the red at the right, text as outlines. Numbers come from the build (SIZES.md) and the sources.
 
 Needs rsvg-convert and the font Nimbus Sans Narrow. Writes docs/badge-*.svg."""
 import re
@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RED, DARK = "#dc1f3a", "#1a1210"
+RED, DARK = "#c6130e", "#1a1210"
 
 
 def outline(text: str) -> tuple[str, float]:

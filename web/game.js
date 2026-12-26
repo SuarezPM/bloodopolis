@@ -92,7 +92,7 @@ const look = (v, blink) => {
   return blink && (v & 0x8400) === 0x400 ? 827 : t < TILES ? t : 414 + (t - TILES) % 9 // a zone without power flashes
 }
 // before a game begins the sea is red
-const put = (g, t, x, y) => (t === 4 && !started && g === brush) ? (g.fillStyle = '#dc1f3a', g.fillRect(x * 16, y * 16, 16, 16)) : g.drawImage(tiles, (t & 31) * 16, (t >> 5) * 16, 16, 16, x * 16, y * 16, 16, 16)
+const put = (g, t, x, y) => (t === 4 && !started && g === brush) ? (g.fillStyle = '#c6130e', g.fillRect(x * 16, y * 16, 16, 16)) : g.drawImage(tiles, (t & 31) * 16, (t >> 5) * 16, 16, 16, x * 16, y * 16, 16, 16)
 const paintTown = (blink) => {
   const m = map()
   for (let i = 0; i < 12000; i++) {
@@ -587,7 +587,7 @@ const draw = (now) => {
   const blink = now % 1200 < 600
   if ((!realm || realm.own) && (changed || blink !== draw.blink)) { paintTown(blink); draw.blink = blink; if (changed) paintVeil(); changed = false }
   const k = eye.z * ratio / 16
-  pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = started && !realm ? '#0d0f17' : (started ? '#6666e6' : '#dc1f3a'); pen.fillRect(0, 0, w, h)
+  pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = started && !realm ? '#0d0f17' : (started ? '#6666e6' : '#c6130e'); pen.fillRect(0, 0, w, h)
   pen.imageSmoothingEnabled = k < 1; pen.imageSmoothingQuality = 'low'
   pen.setTransform(k, 0, 0, k, Math.round(w / 2 - (eye.x + shake * (Math.random() - .5)) * 16 * k), Math.round(h / 2 - (eye.y + shake * (Math.random() - .5)) * 16 * k))
   if (realm) drawCountry(k)

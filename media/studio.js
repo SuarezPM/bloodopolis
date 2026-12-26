@@ -1,7 +1,7 @@
 // The studio: real cities with real mayors, painted by hand, picture by picture. Runs in a page that media/shoot.mjs opens.
 import { AT, SIZE, SPRITE_SIZE } from '/out/layout.mjs'
 
-export const RED = '#dc1f3a', DARK = '#1a1210'
+export const RED = '#c6130e', DARK = '#1a1210'
 const file = async (f) => new Uint8Array(await (await fetch(f)).arrayBuffer())
 const module = {}, rooms = new Map()
 const load = (f) => (module[f] ||= (async () => { const e = new WebAssembly.Instance(await WebAssembly.compile(await file(f))).exports; e.__wasm_call_ctors?.(); return e })()) // one instance for all

@@ -1,4 +1,4 @@
-:root { --ink:#1a1210; --ink2:#2a1d1a; --line:#4a3530; --text:#f4ece6; --dim:#b8a49b; --clay:#dc1f3a; --sun:#ffd84d; --good:#4ee06a; --bad:#ff5a4d; color-scheme:dark }
+:root { --ink:#1a1210; --ink2:#2a1d1a; --line:#4a3530; --text:#f4ece6; --dim:#b8a49b; --clay:#c6130e; --sun:#ffd84d; --good:#4ee06a; --bad:#ff5a4d; color-scheme:dark }
 * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent }
 html, body { height:100%; overflow:hidden; background:var(--ink); color:var(--text); font:14px/1.4 system-ui,sans-serif; overscroll-behavior:none; user-select:none; -webkit-user-select:none }
 [hidden] { display:none!important }
@@ -36,12 +36,12 @@ body:has(.intro:not([hidden])) :is(#bar,#tools,#side,#hint) { display:none }
 .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:8px } .card { text-align:left; padding:10px 12px; background:var(--ink2); border:1px solid var(--line); border-radius:4px; cursor:pointer } .card:hover { border-color:var(--clay) } .card b { display:block } .card span { color:var(--dim); font-size:13px }
 table { width:100%; border-collapse:collapse } td { padding:7px 0; border-bottom:1px solid var(--line) } td:last-child { text-align:right; font-family:ui-monospace,Menlo,Consolas,monospace }
 input[type=range] { width:100%; accent-color:var(--clay); min-height:28px } input[type=text] { background:var(--ink2); border:1px solid var(--line); border-radius:4px; min-height:42px; padding:0 10px; width:100% }
-a { color:#ff7a88 }
+a { color:#ff8a7a }
 .lead { font-size:17px; color:var(--text)!important }
 #land { width:100%; max-width:480px; height:auto; aspect-ratio:6/5; margin-bottom:10px }
 .far :is(#tools,#side,#rci,#hint) { display:none } #ranks { display:none; position:fixed; left:10px; top:62px; background:var(--ink); border:1px solid var(--line); border-radius:4px; padding:4px }
 .far #ranks { display:block } #ranks button { display:block; width:100%; text-align:left; background:none; border:0; padding:5px 8px; cursor:pointer; font-variant-numeric:tabular-nums } #ranks button:hover { color:var(--sun) }
-#here { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); display:flex; gap:10px; align-items:center; background:var(--ink); border:1px solid var(--line); border-radius:4px; padding:10px 14px; white-space:nowrap } body:not(.far) #here { display:none } #here b { font-size:17px } #here { flex-wrap:wrap; justify-content:center; max-width:calc(100% - 24px); white-space:normal } #hereMayor { flex-basis:100%; order:9; text-align:center; font-style:normal; color:var(--dim) } #ranks button:first-child { color:#ff7a88; font-weight:700 }
+#here { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); display:flex; gap:10px; align-items:center; background:var(--ink); border:1px solid var(--line); border-radius:4px; padding:10px 14px; white-space:nowrap } body:not(.far) #here { display:none } #here b { font-size:17px } #here { flex-wrap:wrap; justify-content:center; max-width:calc(100% - 24px); white-space:normal } #hereMayor { flex-basis:100%; order:9; text-align:center; font-style:normal; color:var(--dim) } #ranks button:first-child { color:#ff8a7a; font-weight:700 }
 @media (max-width:760px) {
   #bar { gap:10px; padding:4px 6px; min-height:48px } #name, #lDate, #lFunds, #lPop { display:none } .n b { font-size:13px } #menu { padding:0 8px; font-size:12px } #speeds { position:fixed; left:6px; bottom:calc(70px + env(safe-area-inset-bottom)) } #speeds .b { min-width:44px; min-height:44px; padding:0 4px; background:var(--ink) } #speeds .b.on { background:var(--sun) }
   #tools { top:auto; bottom:env(safe-area-inset-bottom); left:0; right:0; width:auto; display:flex; padding:6px; background:var(--ink); border-top:1px solid var(--line); max-height:none } #tools button { flex:0 0 50px; height:50px }
