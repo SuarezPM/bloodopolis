@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BLOOD = ROOT.parent / "toolchain/0.0.23/blood"
 CITIES = ROOT.parent / "labdata/micropolis/core/content/micropolis/cities"
-CASES = [f"gen:{i}+{i}" for i in range(1, 31)] + [f"{CITIES}/{c}.cty" for c in ("kyoto", "haight", "bruce", "radial")]
+CASES = [f"gen:{i}+{i}" for i in range(1, 7)] + [f"{f}+{i}" for i, f in enumerate(sorted(CITIES.glob("*.cty")), 101)]
 SKIP = {"main.blood", "state.blood", "web.blood", "package.blood", "tiles.blood", "city.blood"}
 
 
