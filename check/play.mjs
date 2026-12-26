@@ -39,6 +39,18 @@ const until = (f, arg, ms = 12000) => page.waitForFunction(f, arg, { timeout: ms
 
 await page.goto(url); await page.waitForTimeout(400); await shot('title')
 ok('the title is there', await page.locator('.box h1').count() === 1)
+for (const [w, h] of [[360, 640], [390, 664], [390, 844], [844, 390], [820, 1180], [1366, 768], [1920, 1080]]) {
+  await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(80)
+  const wrong = await page.evaluate(() => {
+    const all = [...document.querySelectorAll('#word,.lead,#isle,.first button,.more button,.fine')].map((e) => [e.id || e.textContent.slice(0, 20), e.getBoundingClientRect()])
+    const out = all.filter(([, r]) => r.left < 0 || r.top < 0 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5 || r.width < 40).map(([n]) => n + ' outside')
+    all.forEach(([n, a], i) => all.slice(i + 1).forEach(([m, b]) => { if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.push(`${n} on ${m}`) }))
+    return out
+  })
+  ok(`the title fits ${w}x${h}`, !wrong.length, wrong.join(', '))
+}
+await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1280, height: 800 })
+{ const people = () => page.evaluate(() => city.get('city_pop_last')), a = await people(); await page.waitForTimeout(4000); ok('the island of the title grows', (await people()) > a) }
 
 // a new city, built by hand on flat land
 await act('fresh'); await act('level', 1); await shot('new'); await act('found')

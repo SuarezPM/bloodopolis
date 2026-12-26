@@ -91,8 +91,22 @@ const look = (v, blink) => {
   const t = v & 1023
   return blink && (v & 0x8400) === 0x400 ? 827 : t < TILES ? t : 414 + (t - TILES) % 9 // a zone without power flashes
 }
-// before a game begins the sea is red
-const put = (g, t, x, y) => (t === 4 && !started && g === brush) ? (g.fillStyle = '#c6130e', g.fillRect(x * 16, y * 16, 16, 16)) : g.drawImage(tiles, (t & 31) * 16, (t >> 5) * 16, 16, 16, x * 16, y * 16, 16, 16)
+const put = (g, t, x, y) => {
+  if (!started && g === brush && t > 1 && t < 240) return g.drawImage(coast, (t & 31) * 16, (t >> 5) * 16 + (t < 21 && foot(x, y) ? 128 : 0), 16, 16, x * 16, y * 16, 16, 16)
+  g.drawImage(tiles, (t & 31) * 16, (t >> 5) * 16, 16, 16, x * 16, y * 16, 16, 16)
+}
+// before a game begins the sea is the red of the page, and dark at the foot of the land
+const coast = sheet(512, 256), dry = (v) => (v & 1023) < 2 || (v & 1023) > 20
+const foot = (x, y) => { const m = map(), i = x * H + y; return y > 2 && y < 97 && !dry(m[i + 1]) && (dry(m[i - 1]) || ((m[i] & 1023) < 5 && dry(m[i - 2]))) }
+{
+  const g = coast.getContext('2d')
+  for (const [y, c] of [[0, [198, 19, 14]], [128, [26, 18, 16]]]) {
+    g.drawImage(tiles, 0, 0, 512, 128, 0, y, 512, 128)
+    const im = g.getImageData(0, y, 512, 128), d = im.data
+    for (let i = 0; i < d.length; i += 4) if (d[i + 2] === 230 && d[i] === d[i + 1]) d.set(c, i) // both blues
+    g.putImageData(im, 0, y)
+  }
+}
 const paintTown = (blink) => {
   const m = map()
   for (let i = 0; i < 12000; i++) {
@@ -353,7 +367,7 @@ const takeOver = (id) => {
   }
   realm.workers[c.worker].postMessage({ take: id })
 }
-const mode = () => { const far = !!realm && !realm.own; document.body.classList.toggle('far', far); if (far) choose(TOOLS[0]) }
+const mode = () => { const far = !!realm && !realm.own; document.body.classList.toggle('far', far); document.body.classList.toggle('on', started); if (far) choose(TOOLS[0]) }
 
 // Tools: number in the engine, name, first tile, tiles to a side
 
@@ -561,6 +575,7 @@ const advance = (dt) => {
   if (realm) govern(dt)
   if (realm && !realm.own) return
   if (!speed || (started && !$('panel').hidden)) return
+  if (!started) { owed += dt * (get('city_year') < 1930 ? 500 : 60); const n = owed | 0; owed -= n; return grow(n) }
   owed = Math.min(owed + dt * SPEEDS[speed], SPEEDS[speed] * .1)
   const each = Math.max(1, Math.round(SPEEDS[speed] / 16)), t0 = performance.now()
   let n = Math.floor(owed)
@@ -592,7 +607,8 @@ const draw = (now) => {
   pen.setTransform(k, 0, 0, k, Math.round(w / 2 - (eye.x + shake * (Math.random() - .5)) * 16 * k), Math.round(h / 2 - (eye.y + shake * (Math.random() - .5)) * 16 * k))
   if (realm) drawCountry(k)
   if (realm && !realm.own) return
-  pen.imageSmoothingEnabled = k < 1; pen.drawImage(town, 0, 0)
+  if (!started) { pen.save(); pen.setTransform(1, 0, 0, 1, 0, 0); pen.drawImage(sign, signAt[0], signAt[1]); pen.restore() }
+  pen.imageSmoothingEnabled = k < 1; started ? pen.drawImage(town, 0, 0) : pen.drawImage(town, 16, 16, 1888, 1568, 16, 16, 1888, 1568)
   if (layer) {
     pen.fillStyle = '#0d0f1799'; pen.fillRect(0, 0, W * 16, H * 16)
     const block = LAYERS[layer][2]
@@ -668,6 +684,7 @@ const status = () => {
     for (let i = 0; i < 8; i++) { const b = list.children[i + 1], t = rows[i]; b.city = t?.[2]; put(b, t ? `${i + 1}. ${t[0]}  ${number(t[1])}` : '') }
     if (!c) return
   }
+  if (!started) return $('live') && text('live', `${get('city_year')} · ${number(get('city_pop_last'))} ${L('people', 'habitantes')}`)
   text('lFunds', L('Funds', 'Fondos'))
   text('name', cityName); text('date', `${MONTHS[get('city_month')]} ${get('city_year')}`); text('funds', money(get('funds'))); $('funds').classList.toggle('neg', get('funds') < 0)
   text('pop', number(get('city_pop_last') || (get('phase') ? 0 : 20 * (get('res_pop') + 8 * (get('com_pop') + get('ind_pop'))))))
@@ -694,22 +711,40 @@ const button = (what, label, extra = '', kind = '') => `<button class="b ${kind}
 const safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`)
 let started = false, seed = 0, level = 0
 
-// The first picture: a city whose blocks write its name, with an airport that works
+// The first picture: the name in buildings, and an island where the first mayor builds a city while you look
+const word = sheet(88 * 16, 34 * 16), ORDERS = alloc(1540), NOTES = alloc(256)
+let sign = word, signAt = [0, 0], lived = 0
+const grow = (n) => { for (; n > 0; n--) { if (lived++ % 64 === 0) E.city_govern(C, ORDERS, NOTES, 64); E.city_run(C, 1, 4) } changed = true }
 const poster = () => {
-  zero(C); flag('disasters', 0); set('funds', 1e6)
-  const m = map().fill(4), block = (x, y, first) => { for (let i = 0; i < 9; i++) m[(x + i % 3) * H + y + (i / 3 | 0)] = first + i }
-  const FONT = { B: 'e9e9e', L: '8888f', O: '69996', D: 'e999e', I: 'e444e', P: 'e9e88', S: '7861e' }
-  ;['BLOOD', 'OPOLIS'].forEach((word, k) => [...word].forEach((a, i) => [...FONT[a]].forEach((row, y) => {
-    for (let x = 0; x < 4; x++) if (parseInt(row, 16) >> (3 - x) & 1) block(24 - k * 8 + i * 15 + x * 3, 22 + k * 19 + y * 3, k ? 432 + 9 * (Math.random() * 20 | 0) : 261 + 9 * (Math.random() * 16 | 0))
+  const FONT = { B: 'e9e9e', L: '8888f', O: '69996', D: 'e999e', I: 'e444e', P: 'e9e88', S: '7861e' }, g = word.getContext('2d'), at = []
+  ;['BLOOD', 'OPOLIS'].forEach((w, k) => [...w].forEach((a, i) => [...FONT[a]].forEach((row, y) => {
+    for (let x = 0; x < 4; x++) if (parseInt(row, 16) >> (3 - x) & 1) at.push([(1 - k) * 7.5 + i * 15 + x * 3, k * 18 + y * 3, k ? 432 + 9 * (Math.random() * 20 | 0) : 261 + 9 * (Math.random() * 16 | 0)])
   })))
-  for (const [n, x, y] of [[13, 46, 78], [15, 50, 78], [15, 56, 78], [12, 62, 78]]) { for (let i = 0; i < 36; i++) m[(x - 1 + i % 6) * H + 77 + (i / 6 | 0)] = 0; E.city_drag(C, n, x, y, x, y) }
-  lookAt(60, 47, Math.min(innerWidth / 94, innerHeight / 72)); Object.assign(eye, { x: eye.tx, y: eye.ty, z: eye.tz }); changed = true
+  g.fillStyle = '#1a1210'; for (const [x, y] of at) g.fillRect(x * 16 + 16, y * 16 + 16, 48, 48)
+  for (const [x, y, t] of at) for (let i = 0; i < 9; i++) put(g, t + i, x + i % 3, y + (i / 3 | 0))
+  const land = [131, 626, 257, 394, 1122, 1038, 653, 1137, 592, 97, 1499, 676][Math.random() * 12 | 0]
+  zero(C); E.city_generate(C, land, 0); flag('disasters', 0); set('funds', 200000); grow(768 * 2)
 }
-const title = () => { panel(`<h1>Bloodopolis</h1><p class="lead">${L('The whole city game of 1989. Then a thousand of them, all alive, governed by AIs.', 'El juego de ciudades de 1989, entero. Y mil a la vez, todas vivas, gobernadas por IA.')}</p>
-  <div class="row">${localStorage.bloodopolis ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodopolis ? '' : 'go')}${button('country', L('A country of 1,000 cities', 'Un país de 1.000 ciudades'), '', 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}${button('hire', L('Bring your mayor', 'Trae tu alcalde'))}</div>
-  ${started && !(realm && !realm.own) ? `<div class="row">${realm ? button('leave', L('Give the city back', 'Devolver la ciudad')) : ''}${button('budget', L('Budget', 'Presupuesto'))}${button('people', L('Opinion', 'Opinión'))}${button('graphs', L('Graphs', 'Gráficas'))}${button('disasters', L('Disasters', 'Desastres'))}</div>
-  <div class="row">${button('save', L('Save a file', 'Guardar archivo'))}${button('link', L('Copy a link to this city', 'Copiar enlace a esta ciudad'))}${button('quiet', quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí'))}${button('close', L('Back to the city', 'Volver a la ciudad'))}</div>` : ''}
-  <p>${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. GPL-3.0-or-later. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. GPL-3.0-or-later. Sin relación con Electronic Arts.')}${SOURCE ? ` <a href="${SOURCE}">${L('Source and how to write a mayor', 'Código y cómo escribir un alcalde')}</a>` : ''}</p>`); $('panel').className = started ? '' : 'intro' }
+/** Puts the name and the island where the page has left room for them. */
+const place = () => {
+  if (started || !$('word')) return
+  const a = $('word').getBoundingClientRect(), b = $('isle').getBoundingClientRect(), z = Math.min(b.width / 114, b.height / 92), k = Math.min(a.width / 88, a.height / 34)
+  signAt = [Math.round(a.left * ratio), Math.round(a.top * ratio)]; sign = sheet(Math.ceil(88 * k * ratio), Math.ceil(34 * k * ratio))
+  const g = sign.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(word, 0, 0, sign.width, sign.height)
+  eye.x = eye.tx = 60 - (b.left + b.width / 2 - innerWidth / 2) / z; eye.y = eye.ty = 50 - (b.top + b.height / 2 - innerHeight / 2) / z; eye.z = eye.tz = z
+}
+const about = () => `<p class="fine">${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. <span>GPL-3.0-or-later</span>. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. <span>GPL-3.0-or-later</span>. Sin relación con Electronic Arts.')}${SOURCE ? ` <a href="${SOURCE}">${L('Source and how to write a mayor', 'Código y cómo escribir un alcalde')}</a>` : ''}</p>`
+const title = () => {
+  const kept = localStorage.bloodopolis && (!started || realm), first = `${kept ? button('resume', L('Continue', 'Continuar'), '', started ? '' : 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', kept || started ? '' : 'go')}${button('country', L('A country of 1,000 cities', 'Un país de 1.000 ciudades'))}`
+  const more = `${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}${button('hire', L('Bring your mayor', 'Trae tu alcalde'))}`
+  if (!started) {
+    panel(`<h1>Bloodopolis</h1><div id="word"></div><p class="lead">${L('The whole city game of 1989. Then a thousand at once, governed by AIs.', 'El juego de ciudades de 1989, entero. Y mil a la vez, gobernadas por IA.')}</p><div id="isle"><span id="live"></span></div><div class="first">${first}</div><div class="more">${more}</div>${about()}`)
+    $('panel').className = 'intro'; document.activeElement.blur(); status(); return place()
+  }
+  const own = !(realm && !realm.own)
+  panel(`<h1>Bloodopolis</h1><div class="menu">${button('close', own ? L('Back to the city', 'Volver a la ciudad') : L('Back to the country', 'Volver al país'), '', 'go')}
+  ${own ? `${button('budget', L('Budget', 'Presupuesto'))}${button('people', L('Opinion', 'Opinión'))}${button('graphs', L('Graphs', 'Gráficas'))}${button('disasters', L('Disasters', 'Desastres'))}${button('save', L('Save a file', 'Guardar archivo'))}${button('link', L('Copy a link', 'Copiar enlace'))}${realm ? button('leave', L('Give the city back', 'Devolver la ciudad')) : ''}` : ''}${button('quiet', quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí'))}</div><div class="menu">${first}${more}</div>${about()}`)
+}
 const fresh = () => {
   seed = (Math.random() * 1e6) | 0
   panel(`<h2>${L('New city', 'Ciudad nueva')}</h2><canvas id="land" width="120" height="100"></canvas>
@@ -720,7 +755,7 @@ const fresh = () => {
 }
 const land = () => { zero(GHOST); E.city_generate(GHOST, seed, level); small(GHOST, $('land')) }
 const begin = (name) => {
-  closeCountry(); mode(); cityName = name; started = true; shown.fill(-1); $('news').textContent = ''; for (const k in said) delete said[k]; seen = get('event_count') >>> 0; changed = true; before.clear(); owed = 0; lookAt(60, 50, Math.max(least() * 1.15, 14)); close(); setSpeed(1); hello = true
+  closeCountry(); cityName = name; started = true; mode(); shown.fill(-1); $('news').textContent = ''; for (const k in said) delete said[k]; seen = get('event_count') >>> 0; changed = true; before.clear(); owed = 0; lookAt(60, 50, Math.max(least() * 1.15, 14)); close(); setSpeed(1); hello = true
 }
 let hello = false
 const budget = () => {
@@ -826,7 +861,7 @@ $('hereGo').textContent = L('Govern this city', 'Gobernar esta ciudad'); $('here
 $('hereIn').textContent = L('Come closer', 'Acercarse'); $('hereIn').onclick = () => realm?.here && flyTo(realm.here, 14)
 $('menu').textContent = 'Bloodopolis'; $('menu').onclick = title; $('rci').onclick = budget; $('rci').title = L('What the city wants: homes, shops, industry', 'Lo que pide la ciudad: viviendas, comercios, industria')
 text('lDate', L('Date', 'Fecha')); text('lFunds', L('Funds', 'Fondos')); text('lPop', L('Population', 'Población'))
-const fit = () => { ratio = Math.min(devicePixelRatio || 1, 2); limit(); if (!started) lookAt(60, 47, Math.min(innerWidth / 94, innerHeight / 72)) }
+const fit = () => { ratio = Math.min(devicePixelRatio || 1, 2); limit(); place() }
 onresize = fit; fit()
 
 let then = performance.now(), slow = 0, stored = then
@@ -834,7 +869,7 @@ const loop = (now) => {
   const dt = Math.min(.1, (now - then) / 1000)
   then = now
   try { advance(dt) } catch (e) { console.error('engine', e, E.__blood_last_trap_ptr?.()); setSpeed(0); say(L('The engine stopped. Your last save is safe.', 'El motor se detuvo. Tu última partida guardada está a salvo.')) }
-  for (const k of held) { const d = dt * 900 / eye.z; lookAt(eye.tx + (k === 'ArrowRight') * d - (k === 'ArrowLeft') * d, eye.ty + (k === 'ArrowDown') * d - (k === 'ArrowUp') * d) }
+  if (started) for (const k of held) { const d = dt * 900 / eye.z; lookAt(eye.tx + (k === 'ArrowRight') * d - (k === 'ArrowLeft') * d, eye.ty + (k === 'ArrowDown') * d - (k === 'ArrowUp') * d) }
   const f = 1 - Math.exp(-dt * 14)
   eye.x += (eye.tx - eye.x) * f; eye.y += (eye.ty - eye.y) * f; eye.z *= (eye.tz / eye.z) ** f
   shake = shake > .02 ? shake * Math.exp(-dt * 1.5) : 0
