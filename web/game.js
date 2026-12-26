@@ -142,21 +142,39 @@ const lookAt = (x, y, z) => { eye.tx = x; eye.ty = y; if (z) eye.tz = z; limit()
 // Places count in cells. The city that is governed here lies at (0, 0), and the country's corner at (-realm.x, -realm.y).
 
 const COLS = 44, ROWS = 36, GX = 124, GY = 104, CITIES = 1000
-let realm = null
+let realm = null, byMayor = true
 const laborer = () => {
   const S = 64 // ticks in a month
-  let E, AT, SIZE, ORDERS, average, seen = new Set(), turn = 0, until = 0
+  let E, AT, SIZE, ORDERS, average, hired = [], fired = [], seen = new Set(), turn = 0, until = 0
   const cities = new Map(), view = (T, at, n) => new T(E.memory.buffer, at, n)
-  const make = (id, seed, state) => {
+  const hire = (module) => { // a mayor from outside has a memory of its own, and gets nothing but a copy of the city
+    const e = new WebAssembly.Instance(module).exports, a = (n) => { const p = e.blood_alloc(n, 16) >>> 0; new Uint8Array(e.memory.buffer, p, n).fill(0); return p }
+    e.__wasm_call_ctors?.()
+    return { module, e, city: a(SIZE), orders: a(1540), notes: a(256) }
+  }
+  const govern = (q) => {
+    const m = hired[q.mayor]
+    if (!m) return E.city_govern(q.c, ORDERS, q.c + SIZE, 64)
+    try {
+      const mem = () => new Uint8Array(m.e.memory.buffer)
+      mem().set(view(Uint8Array, q.c, SIZE), m.city); mem().set(view(Uint8Array, q.c + SIZE, 256), m.notes); mem().fill(0, m.orders, m.orders + 4)
+      m.e.mayor(m.city, m.orders, m.notes, 64)
+      view(Uint8Array, ORDERS, 1540).set(mem().subarray(m.orders, m.orders + 1540)); view(Uint8Array, q.c + SIZE, 256).set(mem().subarray(m.notes, m.notes + 256))
+      E.city_obey(q.c, ORDERS)
+    } catch { // out of steps, or it broke a rule: the first mayor takes the city
+      fired.push(q.id); hired[q.mayor] = hire(m.module); q.mayor = -1; view(Uint8Array, q.c + SIZE, 256).fill(0)
+    }
+  }
+  const make = (id, seed, mayor, state) => {
     const c = E.blood_alloc(SIZE + 256, 16) >>> 0
     view(Uint8Array, c, SIZE + 256).fill(0)
     if (state) view(Uint8Array, c, SIZE + 256).set(state)
     else { E.city_start(c, seed); E.city_generate(c, seed, 0); view(Int32Array, c + AT.funds, 1)[0] = 200000 }
-    cities.set(id, { id, c, at: 0 })
+    cities.set(id, { id, c, mayor, at: 0 })
   }
   const run = (q, until) => {
     while (q.at < until) {
-      if (q.at % S === 0) E.city_govern(q.c, ORDERS, q.c + SIZE, 64)
+      if (q.at % S === 0) govern(q)
       const n = Math.min(until, (q.at / S | 0) * S + S) - q.at
       E.city_run(q.c, n, 4); q.at += n
     }
@@ -176,10 +194,11 @@ const laborer = () => {
   onmessage = ({ data: d }) => {
     if (d.module) {
       ({ AT, SIZE, average } = d); E = new WebAssembly.Instance(d.module).exports; E.__wasm_call_ctors?.(); ORDERS = E.blood_alloc(4 + 64 * 24, 16) >>> 0
-      for (const [id, seed] of d.cities) make(id, seed)
+      hired = d.mayors.map(hire)
+      for (const [id, seed, mayor] of d.cities) make(id, seed, mayor)
     } else if (d.take !== undefined) { // the visitor governs it now
       const q = cities.get(d.take); cities.delete(d.take); run(q, until); postMessage({ taken: d.take, state: view(Uint8Array, q.c, SIZE + 256).slice() }); E.blood_free(q.c, SIZE + 256); return
-    } else if (d.give !== undefined) { make(d.give, 0, d.state); cities.get(d.give).at = d.at; return }
+    } else if (d.give !== undefined) { make(d.give, 0, d.mayor, d.state); cities.get(d.give).at = d.at; return }
     if (d.seen) seen = new Set(d.seen)
     until = d.until || until
     const all = [...cities.values()], t = performance.now()
@@ -189,14 +208,39 @@ const laborer = () => {
     const people = new Int32Array(all.length * 2)
     all.forEach((q, i) => { people[i * 2] = q.id; people[i * 2 + 1] = view(Int32Array, q.c + AT.city_pop_last, 1)[0] })
     const maps = all.filter((q) => seen.has(q.id)).map(near)
-    postMessage({ until, ids, small: small32, people, maps, ms: performance.now() - t }, [small32.buffer, people.buffer, ...maps.map((m) => m.map.buffer)])
+    const out = fired; fired = []
+    postMessage({ until, fired: out, ids, small: small32, people, maps, ms: performance.now() - t }, [small32.buffer, people.buffer, ...maps.map((m) => m.map.buffer)])
   }
 }
 const nameOf = (seed) => {
   const pick = (l, k) => l[(Math.imul(seed + 7, 2654435761 + k * 88) >>> 8) % l.length]
   return pick('San |Santa |Port |New |Old |Villa |Fort |Lake ||||||||||||'.split('|'), 1) + pick('Al|Bel|Cor|Dun|El|Fal|Gran|Har|Ib|Jun|Kor|Lor|Mar|Nor|Or|Pal|Quin|Ros|Sol|Tor|Ul|Ver|Wes|Yor|Zar'.split('|'), 2) + pick('a|e|i|o|en|an|er|in|or|ar'.split('|'), 3) + pick('ville|ton|burg|dale|mar|polis|ria|nia|do|bay|field|stad|ra|sa|lin|ca'.split('|'), 4)
 }
-const openCountry = () => {
+// The mayors: who they are, and the module of each. Without the files the first mayor governs everywhere.
+let mayors = null, guest = null
+const loadMayors = async () => {
+  if (!mayors) try {
+    const list = await (await fetch('mayors/index.json')).json()
+    mayors = await Promise.all(list.map(async (m) => ({ ...m, module: await WebAssembly.compile(await (await fetch(`mayors/${m.id}.wasm`)).arrayBuffer()) })))
+  } catch { mayors = [] }
+  return guest ? [guest, ...mayors] : mayors
+}
+/** A file from outside: it may import nothing, and has to survive five years of trial in a worker that is ended if it hangs. */
+const interview = async (file) => {
+  const module = await WebAssembly.compile(await file.arrayBuffer())
+  if (WebAssembly.Module.imports(module).length || !WebAssembly.Module.exports(module).some((e) => e.name === 'mayor')) throw 0
+  const url = URL.createObjectURL(new Blob([`(${laborer})()`], { type: 'text/javascript' })), w = new Worker(url)
+  const passed = await new Promise((done) => {
+    setTimeout(() => done(false), 8000); w.onerror = () => done(false); let first = true
+    w.onmessage = ({ data }) => { if (first) { first = false; w.postMessage({ until: 3840 }) } else done(!data.fired.length) }
+    w.postMessage({ module: MODULE, AT, SIZE, average, mayors: [module], cities: [[0, 7919, 0], [1, 15838, 0]] })
+  })
+  w.terminate(); URL.revokeObjectURL(url)
+  if (!passed) throw 0
+  guest = { id: 'guest', name: file.name.replace(/\.wasm$/, ''), who: L('Your mayor', 'Tu alcalde'), by: L('you', 'ti'), module }
+}
+const openCountry = async () => {
+  const staff = await loadMayors()
   // the shape of the land: the thousand places where three waves lie highest
   const spots = [], key = Math.random() * 9
   for (let i = 0; i < COLS * ROWS; i++) {
@@ -204,12 +248,13 @@ const openCountry = () => {
     spots.push([1.2 - u * u - v * v + .35 * Math.sin(u * 4 + key) * Math.cos(v * 5 - key) + .2 * Math.sin(u * 9 - v * 7 + key * 2), x, y])
   }
   spots.sort((a, b) => b[0] - a[0])
-  const cities = spots.slice(0, CITIES).map(([, x, y], id) => { const seed = (Math.random() * 2 ** 31) | 0; return { id, x: x * GX + 2, y: y * GY + 2, seed, name: nameOf(seed), people: 0 } })
+  const cities = spots.slice(0, CITIES).map(([, x, y], id) => { const seed = (Math.random() * 2 ** 31) | 0; return { id, x: x * GX + 2, y: y * GY + 2, seed, name: nameOf(seed), people: 0, mayor: -1 } })
+  if (staff.length) cities.forEach((c, i) => { const g = guest ? 1 : 0; c.mayor = g && (i % 10 === 0 || staff.length === 1) ? 0 : g + (Math.random() * (staff.length - g) | 0) })
   const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2)), code = URL.createObjectURL(new Blob([`(${laborer})()`], { type: 'text/javascript' }))
   const face = sheet(COLS * 62, ROWS * 52), g = face.getContext('2d')
   g.fillStyle = '#6666e6'; g.fillRect(0, 0, face.width, face.height); g.fillStyle = '#cc7f66'
   for (const c of cities) g.fillRect(c.x / 2 - 3, c.y / 2 - 3, 66, 56)
-  realm = { cities, face, g, x: 0, y: 0, own: null, until: 0, owed: 0, open: n, near: new Map(), seen: '', workers: [] }
+  realm = { cities, staff, face, g, x: 0, y: 0, own: null, until: 0, owed: 0, open: n, near: new Map(), seen: '', workers: [] }
   for (let i = 0; i < n; i++) {
     const w = new Worker(code)
     w.ready = false
@@ -217,11 +262,12 @@ const openCountry = () => {
       if (!realm) return
       if (d.taken !== undefined) return realm.taken(d)
       w.ready = true; w.ms = d.ms
+      for (const id of d.fired) { const m = staff[cities[id].mayor]; cities[id].mayor = -1; if (m) { m.fired = (m.fired || 0) + 1; say(L(`${m.name} gave up in ${cities[id].name}.`, `${m.name} abandona ${cities[id].name}.`)) } }
       d.ids.forEach((id, k) => { const c = cities[id]; if (c !== realm.own) g.putImageData(new ImageData(new Uint8ClampedArray(d.small.buffer, k * 12000, 12000), 60, 50), c.x / 2, c.y / 2) })
       for (let k = 0; k < d.people.length; k += 2) cities[d.people[k]].people = d.people[k + 1]
       for (const m of d.maps) { const o = realm.near.get(m.id) || { shown: null }; realm.near.set(m.id, Object.assign(o, m, { fresh: true })) }
     }
-    w.postMessage({ module: MODULE, AT, SIZE, average, cities: cities.filter((c) => c.id % n === i).map((c) => [c.id, c.seed]) })
+    w.postMessage({ module: MODULE, AT, SIZE, average, cities: cities.filter((c) => c.id % n === i).map((c) => [c.id, c.seed, c.mayor]), mayors: staff.map((m) => m.module) })
     realm.workers.push(w)
   }
 }
@@ -291,7 +337,7 @@ const giveBack = () => {
   const c = realm.own
   if (!c) return
   const state = new Uint8Array(SIZE + 256); state.set(view(Uint8Array, C, SIZE)); state.set(c.notes, SIZE)
-  realm.workers[c.id % realm.workers.length].postMessage({ give: c.id, state, at: realm.until - realm.until % 64 }); realm.own = null; realm.seen = '-'
+  realm.workers[c.id % realm.workers.length].postMessage({ give: c.id, mayor: c.mayor, state, at: realm.until - realm.until % 64 }); realm.own = null; realm.seen = '-'
 }
 const takeOver = (id) => {
   const c = realm.cities[id]
@@ -602,10 +648,19 @@ const status = () => {
       text('name', L('The country', 'El país')); text('date', String(year)); text('funds', number(CITIES)); text('lFunds', L('Cities', 'Ciudades')); text('pop', number(all))
       realm.here = eye.z > .9 ? mid : null
       $('here').hidden = !realm.here
-      if (realm.here) { text('hereName', realm.here.name); text('herePeople', number(realm.here.people)) }
+      if (realm.here) { text('hereName', realm.here.name); text('herePeople', number(realm.here.people)); const m = realm.staff[realm.here.mayor]; text('hereMayor', m ? `${m.name}${m.who ? ': ' + m.who : ''}${m.by ? ` (${m.by})` : ''}` : L('The first mayor', 'El primer alcalde')) }
     }
-    const list = $('ranks'); if (!list.children.length) for (let i = 0; i < 8; i++) { const b = document.createElement('button'); b.onclick = () => flyTo(realm.cities[b.city], 14); list.append(b) }
-    best.slice(0, 8).forEach((o, i) => { const b = list.children[i]; b.city = o.id; const s = `${i + 1}. ${o.name}  ${number(o.people)}`; if (b.textContent !== s) b.textContent = s })
+    const list = $('ranks')
+    if (!list.children.length) for (let i = 0; i < 9; i++) { const b = document.createElement('button'); b.onclick = () => { if (!i) { byMayor = !byMayor; status() } else if (b.city !== undefined) flyTo(realm.cities[b.city], 14) }; list.append(b) }
+    let rows = best.slice(0, 8).map((o) => [o.name, o.people, o.id])
+    if (byMayor && realm.staff.length) {
+      const sum = realm.staff.map((m) => [m.name, 0, 0, 0])
+      for (const o of best) if (o.mayor >= 0) { const t = sum[o.mayor]; t[1] += o.people; t[3]++; if (t[3] === 1) t[2] = o.id }
+      rows = sum.filter((t) => t[3]).map((t) => [t[0], Math.round(t[1] / t[3]), t[2]]).sort((a, b) => b[1] - a[1]).slice(0, 8)
+    }
+    const put = (b, s) => { if (b.textContent !== s) b.textContent = s }
+    put(list.children[0], byMayor ? L('Best mayors ⇄', 'Mejores alcaldes ⇄') : L('Biggest cities ⇄', 'Ciudades mayores ⇄'))
+    for (let i = 0; i < 8; i++) { const b = list.children[i + 1], t = rows[i]; b.city = t?.[2]; put(b, t ? `${i + 1}. ${t[0]}  ${number(t[1])}` : '') }
     if (!c) return
   }
   text('lFunds', L('Funds', 'Fondos'))
@@ -646,7 +701,7 @@ const poster = () => {
   lookAt(60, 47, Math.min(innerWidth / 94, innerHeight / 72)); Object.assign(eye, { x: eye.tx, y: eye.ty, z: eye.tz }); changed = true
 }
 const title = () => { panel(`<h1>Bloodopolis</h1><p class="lead">${L('The city game of 1989, whole, in one small page.', 'El juego de ciudades de 1989, entero, en una página pequeña.')}</p>
-  <div class="row">${localStorage.bloodopolis ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodopolis ? '' : 'go')}${button('country', L('A country of 1,000 cities', 'Un país de 1.000 ciudades'), '', 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}</div>
+  <div class="row">${localStorage.bloodopolis ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodopolis ? '' : 'go')}${button('country', L('A country of 1,000 cities', 'Un país de 1.000 ciudades'), '', 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}${button('hire', L('Bring your mayor', 'Trae tu alcalde'))}</div>
   ${started && !(realm && !realm.own) ? `<div class="row">${realm ? button('leave', L('Give the city back', 'Devolver la ciudad')) : ''}${button('budget', L('Budget', 'Presupuesto'))}${button('people', L('Opinion', 'Opinión'))}${button('graphs', L('Graphs', 'Gráficas'))}${button('disasters', L('Disasters', 'Desastres'))}</div>
   <div class="row">${button('save', L('Save a file', 'Guardar archivo'))}${button('link', L('Copy a link to this city', 'Copiar enlace a esta ciudad'))}${button('quiet', quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí'))}${button('close', L('Back to the city', 'Volver a la ciudad'))}</div>` : ''}
   <p>${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. GPL-3.0-or-later. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. GPL-3.0-or-later. Sin relación con Electronic Arts.')}</p>`); $('panel').className = started ? '' : 'intro' }
@@ -727,7 +782,7 @@ picker.type = 'file'; picker.accept = '.cty'
 picker.onchange = async () => { const f = picker.files[0]; if (f) load(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.\w+$/, '')); picker.value = '' }
 
 const ACTIONS = {
-  country: () => { closeCountry(); openCountry(); started = true; close(); eye.x = eye.tx = COLS * GX / 2; eye.y = eye.ty = ROWS * GY / 2; eye.z = eye.tz = least(); setSpeed(3); mode() },
+  country: async () => { closeCountry(); await openCountry(); started = true; close(); eye.x = eye.tx = COLS * GX / 2; eye.y = eye.ty = ROWS * GY / 2; eye.z = eye.tz = least(); setSpeed(3); mode() },
   leave: () => { giveBack(); mode(); lookAt(eye.tx, eye.ty, 1.6) },
   title, fresh, budget, people, graphs, close, go: () => { close(); setSpeed(lastSpeed) },
   level: (i, b) => { level = +i; for (const o of $('levels').children) o.classList.toggle('on', o === b); land() }, other: () => { seed = (Math.random() * 1e6) | 0; land() },
@@ -735,7 +790,8 @@ const ACTIONS = {
   resume: async () => { try { const [size, name, data] = JSON.parse(localStorage.bloodopolis); if (size !== SIZE) throw 0; view(Uint8Array, C, SIZE).set(await unpack(data)); begin(name) } catch { delete localStorage.bloodopolis; fresh() } },
   scenarios: () => panel(`<h2>${L('Scenarios', 'Escenarios')}</h2><div class="grid">${SCENARIOS.map(([n, y, t], i) => `<button class="card" data-do="scenario" data-with="${i}"><b>${n}, ${y}</b><span>${t}</span></button>`).join('')}</div><div class="row">${button('title', L('Back', 'Volver'))}</div>`, 860),
   scenario: async (i) => { try { load(new Uint8Array(await (await fetch(`cities/${SCENARIO_FILES[i]}.cty`)).arrayBuffer()), SCENARIOS[i][0], +i + 1) } catch { say(L('The scenario could not be loaded.', 'No se pudo cargar el escenario.')) } },
-  open: () => picker.click(), auto: (_, b) => b.classList.toggle('on', flag('auto_budget', flag('auto_budget') ? 0 : 1)),
+  open: () => picker.click(),
+  hire: () => { const f = document.createElement('input'); f.type = 'file'; f.accept = '.wasm'; f.onchange = async () => { if (!f.files[0]) return; say(L('Your mayor is on trial…', 'Tu alcalde está a prueba…')); try { await interview(f.files[0]); byMayor = true; ACTIONS.country(); say(L(`${guest.name} governs one city in ten.`, `${guest.name} gobierna una de cada diez ciudades.`)) } catch { guest = null; say(L('This mayor did not pass the trial.', 'Este alcalde no pasó la prueba.')) } }; f.click() }, auto: (_, b) => b.classList.toggle('on', flag('auto_budget', flag('auto_budget') ? 0 : 1)),
   disasters: () => panel(`<h2>${L('Disasters', 'Desastres')}</h2><div class="grid">${DISASTERS.map((d, i) => `<button class="card" data-do="disaster" data-with="${i}"><b>${d}</b></button>`).join('')}</div><div class="row"><button class="b${flag('disasters') ? ' on' : ''}" data-do="chance">${L('They also come by themselves', 'También ocurren solos')}</button>${button('close', L('Back', 'Volver'))}</div>`),
   disaster: (i) => { E.city_disaster(C, +i); changed = true; close(); readEvents() }, chance: (_, b) => b.classList.toggle('on', flag('disasters', flag('disasters') ? 0 : 1)),
   save: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([saved()])); a.download = cityName.replace(/[^\p{L}\d]+/gu, '_') + '.cty'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) },
