@@ -39,8 +39,8 @@ pub fn City.tool(mut c: City, tool: i32, x: i32, y: i32) -> i32 {
             return OK
         }
         result = NO_FUNDS
-        c.event_count = events
     }
+    c.event_count = events // what isn't done isn't heard
     while c.undo_top > 0 {
         c.undo_top -= 2
         c.map[c.undo[c.undo_top.to_u64()].to_u64()] = c.undo[(c.undo_top + 1).to_u64()]

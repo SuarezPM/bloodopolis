@@ -90,7 +90,7 @@ fn listen(c: City, mut seen: u32, mut news: u64) {
     if c.event_count - seen > EVENTS { seen = c.event_count - EVENTS }
     while seen != c.event_count {
         let e = c.events[seen % EVENTS]
-        if e & 0xff < 128 { news = (news ^ e.to_u64()) * 1099511628211 }
+        news = (news ^ e.to_u64()) * 1099511628211
         seen += 1
     }
 }

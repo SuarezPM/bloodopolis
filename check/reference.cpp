@@ -37,13 +37,25 @@ static void part(const char *name, int64_t v) { if (text) fprintf(out, "%s %lld\
 template <class T> static int64_t bytes(const T *p, size_t n) { uint64_t h = START; for (size_t i = 0; i < n; i++) h = (h ^ (uint64_t)(int64_t)p[i]) * PRIME; return (int64_t)h; }
 static int64_t bits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 
-// The news for the player, as the port keeps them: number, picture, important, place
+// The news for the player and the sounds, as the port keeps them: number, picture, important, place
 static uint64_t news = START;
+static bool asked = false;
 struct Ear : ConsoleCallback {
   void sendMessage(Micropolis *, emscripten::val, int id, int x, int y, bool picture, bool important) override {
     uint32_t e = id | (picture | important << 1) << 8 | ((x + 1) & 255) << 16 | (uint32_t)((y + 1) & 255) << 24;
     news = (news ^ e) * PRIME;
   }
+  void tell(uint32_t what, int x, int y) { news = (news ^ (what | ((x + 1) & 255) << 16 | (uint32_t)((y + 1) & 255) << 24)) * PRIME; }
+  // sounds have 128 and more; those of the window ("interface") aren't the engine's, and that of an earthquake comes with the shaking
+  void makeSound(Micropolis *, emscripten::val, std::string channel, std::string sound, int x, int y) override {
+    static const std::map<std::string, int> number = {{"ExplosionHigh", 128}, {"Explosion-High", 128}, {"ExplosionLow", 129}, {"Explosion-Low", 129}, {"HonkHonkLow", 130}, {"FogHornLow", 131}, {"Monster", 132}, {"HeavyTraffic", 133}};
+    if (channel != "city" || (x == -1 && y == -1)) return;
+    auto n = number.find(sound);
+    tell(n == number.end() ? 127 : n->second, x, y);
+  }
+  void startEarthquake(Micropolis *, emscripten::val, int strength) override { tell(140, strength / 100, 0); } // the port keeps hundreds
+  void showBudgetAndWait(Micropolis *, emscripten::val) override { if (!asked) tell(141, -1, -1); } // not when the player opens it: the page does that by itself
+  void didLoseGame(Micropolis *, emscripten::val) override { tell(142, -1, -1); }
 };
 
 static uint64_t state(Micropolis &m) {
@@ -82,7 +94,7 @@ static void act(Micropolis &m, int op, int a, int b, int c, int d, int e, int *r
     case 8: m.setAutoBudget(a); break;
     case 9: m.setAutoBulldoze(a); break;
     case 10: m.setEnableDisasters(a); break;
-    case 11: m.doBudgetFromMenu(); break;
+    case 11: asked = true; m.doBudgetFromMenu(); asked = false; break;
   }
 }
 
@@ -112,6 +124,7 @@ int main(int c, char **v) {
   if (!strncmp(v[4], "gen:", 4)) m.generateSomeCity(atoi(v[4] + 4));
   else if (getenv("SCENARIO")) { if (!scenario(m, atoi(getenv("SCENARIO")), v[4])) return 4; }
   else if (strcmp(v[4], "new") && !m.loadCity(v[4])) return 4;
+  m.enableSound = true; // a city's file may have turned it off
   int maps = getenv("MAPS") ? atoi(getenv("MAPS")) : 0;           // MAPS=N: the bare map after every N steps, and nothing else
   if (maps) {
     m.seedRandom(seed); m.setSpeed(3); m.setPasses(1);
