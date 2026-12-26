@@ -257,6 +257,8 @@ const openCountry = async () => {
   // all cities of a mayor lie with one worker: every module needs a large piece of the browser's address space
   for (const c of cities) c.worker = (c.mayor < 0 ? c.id : c.mayor) % n
   realm = { cities, staff, face, g, x: 0, y: 0, own: null, until: 0, owed: 0, open: n, near: new Map(), seen: '', workers: [] }
+  const stamp = sheet(60, 50), ink = stamp.getContext('2d')
+  realm.show = (c, im) => { ink.putImageData(im, 0, 0); g.drawImage(stamp, c.x / 2 - 1, c.y / 2 - 1, 62, 52) } // a little larger, so that neighbours touch
   for (let i = 0; i < n; i++) {
     const w = new Worker(code)
     w.ready = false
@@ -265,7 +267,7 @@ const openCountry = async () => {
       if (d.taken !== undefined) return realm.taken(d)
       w.ready = true; w.ms = d.ms
       for (const id of d.fired) { const m = staff[cities[id].mayor]; cities[id].mayor = -1; if (m) { m.fired = (m.fired || 0) + 1; say(L(`${m.name} gave up in ${cities[id].name}.`, `${m.name} abandona ${cities[id].name}.`)) } }
-      d.ids.forEach((id, k) => { const c = cities[id]; if (c !== realm.own) g.putImageData(new ImageData(new Uint8ClampedArray(d.small.buffer, k * 12000, 12000), 60, 50), c.x / 2, c.y / 2) })
+      d.ids.forEach((id, k) => { const c = cities[id]; if (c !== realm.own) realm.show(c, new ImageData(new Uint8ClampedArray(d.small.buffer, k * 12000, 12000), 60, 50)) })
       for (let k = 0; k < d.people.length; k += 2) cities[d.people[k]].people = d.people[k + 1]
       for (const m of d.maps) { const o = realm.near.get(m.id) || { shown: null }; realm.near.set(m.id, Object.assign(o, m, { fresh: true })) }
     }
@@ -642,7 +644,7 @@ let cityName = 'Bloodopolis'
 const status = () => {
   if (realm) {
     const c = realm.own
-    if (c) { c.people = get('city_pop_last'); const g = realm.g, m = map(), im = g.createImageData(60, 50), px = new Uint32Array(im.data.buffer); for (let i = 0; i < 3000; i++) px[i] = average[m[(i % 60) * 200 + (i / 60 | 0) * 2] & 1023]; g.putImageData(im, c.x / 2, c.y / 2) }
+    if (c) { c.people = get('city_pop_last'); const m = map(), im = new ImageData(60, 50), px = new Uint32Array(im.data.buffer); for (let i = 0; i < 3000; i++) px[i] = average[m[(i % 60) * 200 + (i / 60 | 0) * 2] & 1023]; realm.show(c, im) }
     const best = [...realm.cities].sort((a, b) => b.people - a.people), year = 1900 + realm.until / 768 | 0, all = best.reduce((n, c) => n + c.people, 0)
     realm.best = best.slice(0, 60)
     if (!c) {
@@ -702,11 +704,11 @@ const poster = () => {
   for (const [n, x, y] of [[13, 46, 78], [15, 50, 78], [15, 56, 78], [12, 62, 78]]) { for (let i = 0; i < 36; i++) m[(x - 1 + i % 6) * H + 77 + (i / 6 | 0)] = 0; E.city_drag(C, n, x, y, x, y) }
   lookAt(60, 47, Math.min(innerWidth / 94, innerHeight / 72)); Object.assign(eye, { x: eye.tx, y: eye.ty, z: eye.tz }); changed = true
 }
-const title = () => { panel(`<h1>Bloodopolis</h1><p class="lead">${L('The city game of 1989, whole, in one small page.', 'El juego de ciudades de 1989, entero, en una página pequeña.')}</p>
+const title = () => { panel(`<h1>Bloodopolis</h1><p class="lead">${L('The whole city game of 1989. Then a thousand of them, all alive, governed by AIs.', 'El juego de ciudades de 1989, entero. Y mil a la vez, todas vivas, gobernadas por IA.')}</p>
   <div class="row">${localStorage.bloodopolis ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodopolis ? '' : 'go')}${button('country', L('A country of 1,000 cities', 'Un país de 1.000 ciudades'), '', 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}${button('hire', L('Bring your mayor', 'Trae tu alcalde'))}</div>
   ${started && !(realm && !realm.own) ? `<div class="row">${realm ? button('leave', L('Give the city back', 'Devolver la ciudad')) : ''}${button('budget', L('Budget', 'Presupuesto'))}${button('people', L('Opinion', 'Opinión'))}${button('graphs', L('Graphs', 'Gráficas'))}${button('disasters', L('Disasters', 'Desastres'))}</div>
   <div class="row">${button('save', L('Save a file', 'Guardar archivo'))}${button('link', L('Copy a link to this city', 'Copiar enlace a esta ciudad'))}${button('quiet', quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí'))}${button('close', L('Back to the city', 'Volver a la ciudad'))}</div>` : ''}
-  <p>${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. GPL-3.0-or-later. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. GPL-3.0-or-later. Sin relación con Electronic Arts.')}</p>`); $('panel').className = started ? '' : 'intro' }
+  <p>${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. GPL-3.0-or-later. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. GPL-3.0-or-later. Sin relación con Electronic Arts.')}${SOURCE ? ` <a href="${SOURCE}">${L('Source and how to write a mayor', 'Código y cómo escribir un alcalde')}</a>` : ''}</p>`); $('panel').className = started ? '' : 'intro' }
 const fresh = () => {
   seed = (Math.random() * 1e6) | 0
   panel(`<h2>${L('New city', 'Ciudad nueva')}</h2><canvas id="land" width="120" height="100"></canvas>

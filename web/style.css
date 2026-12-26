@@ -36,6 +36,7 @@ body:has(.intro:not([hidden])) :is(#bar,#tools,#side,#hint) { display:none }
 .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:8px } .card { text-align:left; padding:10px 12px; background:var(--ink2); border:1px solid var(--line); border-radius:4px; cursor:pointer } .card:hover { border-color:var(--clay) } .card b { display:block } .card span { color:var(--dim); font-size:13px }
 table { width:100%; border-collapse:collapse } td { padding:7px 0; border-bottom:1px solid var(--line) } td:last-child { text-align:right; font-family:ui-monospace,Menlo,Consolas,monospace }
 input[type=range] { width:100%; accent-color:var(--clay); min-height:28px } input[type=text] { background:var(--ink2); border:1px solid var(--line); border-radius:4px; min-height:42px; padding:0 10px; width:100% }
+a { color:var(--clay) }
 .lead { font-size:17px; color:var(--text)!important }
 #land { width:100%; max-width:480px; height:auto; aspect-ratio:6/5; margin-bottom:10px }
 .far :is(#tools,#side,#rci,#hint) { display:none } #ranks { display:none; position:fixed; left:10px; top:62px; background:var(--ink); border:1px solid var(--line); border-radius:4px; padding:4px }

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Puts style, program, pictures and engine into one file: out/index.html, and the scenarios beside it."""
+import json
 import os
 import re
 import shutil
@@ -24,7 +25,7 @@ def main():
     if shutil.which("bun"):  # smaller; the page works without it too
         (ROOT / "out/game.js").write_text(js)
         js = subprocess.run(["bun", "build", "--minify", str(ROOT / "out/game.js")], capture_output=True, check=True, text=True).stdout
-    js = f'const ART="{(ROOT / "web/art.txt").read_text()}",WASM={text_of((ROOT / "out/city.wasm").read_bytes())}\n{js}'
+    js = f'const SOURCE={json.dumps(os.environ.get("SOURCE", ""))},ART="{(ROOT / "web/art.txt").read_text()}",WASM={text_of((ROOT / "out/city.wasm").read_bytes())}\n{js}'
     assert "</script" not in js and "<!--" not in js
     css = re.sub(r"\n\s*", "", (ROOT / "web/style.css").read_text())
     page = page.replace("/*CSS*/", css).replace("<script>/*JS*/", '<script type="module">/*JS*/').replace("/*JS*/", js)
