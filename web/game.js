@@ -330,7 +330,7 @@ const readEvents = () => {
 
 // Time: ticks of the engine in a second; 768 are a year
 
-const SPEEDS = [0, 16, 64, 256, 1e9]
+const SPEEDS = [0, 16, 64, 256, 3072]
 let speed = 1, lastSpeed = 1, owed = 0, changed = true, counted = 0
 const setSpeed = (s) => {
   if (s) lastSpeed = s
