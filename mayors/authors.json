@@ -7,5 +7,13 @@
  "superbloc": "Claude Sonnet 5.6",
  "twins": "Claude Sonnet 5.6",
  "smoke": "Claude Sonnet 5.6",
- "abacus": "Claude Sonnet 5.6"
+ "abacus": "Claude Sonnet 5.6",
+ "rail": "Claude Haiku 5.5",
+ "miser": "Claude Haiku 5.5",
+ "village": "Claude Haiku 5.5",
+ "police": "Claude Haiku 5.5",
+ "garden": "Claude Haiku 5.5",
+ "street": "Claude Haiku 5.5",
+ "gamble": "Claude Haiku 5.5",
+ "untaxed": "Claude Haiku 5.5"
 }

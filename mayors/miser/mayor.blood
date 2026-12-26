@@ -1,0 +1,67 @@
+/// Hendrik Vale: keeps every coin, and builds one dry street.
+namespace mayor
+
+// Notes: 0 begun, 1 street laid, 2 plant and wires placed, 3 lots put down (0 to 79), 4 the row of the street.
+// One road across a row of dry land, homes above it and shops or factories below; no fire, police or repairs.
+
+/// How many cells of a band around row y lie on dry land.
+@inline(never)
+fn dry(c: game.City, y: i32) -> i32 {
+    let n = 0i32
+    for x in 4i32..110 {
+        let t = c.tile(x, y)
+        if (t == game.DIRT || (t >= game.WOODS_LOW && t <= game.WOODS5)) && c.tile(x, y - 4) == game.DIRT && c.tile(x, y + 4) == game.DIRT {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[0] == 0 {
+        notes[0] = 1
+        o.tax(9)
+        o.fund(1, 0)
+        o.fund(2, 40)
+        o.fund(0, 30)
+        let best = -1i32
+        for y in 12i32..88 {
+            let v = dry(c, y)
+            if v > best {
+                best = v
+                notes[4] = y
+            }
+        }
+    }
+    let y = notes[4]
+    if notes[1] == 0 {
+        if c.funds < 2000 { return }
+        o.line(game.ROAD, 8, y, 110, y)
+        notes[1] = 1
+        return
+    }
+    // the plant, and again when fire has taken it
+    if notes[2] == 0 || (c.unpowered_zones > c.powered_zones && c.funds > 5000) {
+        if c.funds < 4000 { return }
+        for r in 0i32..4 { o.line(game.DOZER, 4, y - 3 + r, 7, y - 3 + r) }
+        o.build(game.COAL_PLANT, 5, y - 2)
+        o.line(game.WIRE, 4, y - 4, 110, y - 4)
+        o.line(game.WIRE, 4, y + 4, 110, y + 4)
+        o.line(game.WIRE, 8, y - 4, 8, y + 4)
+        notes[2] = 1
+        return
+    }
+    // lots only when the coffers are full: two a month while the money is more than it needs
+    let lots: i32 = if c.funds > 60000 { 3 } else if c.funds > 8000 { 1 } else { 0 }
+    while lots > 0 && notes[3] < 80 {
+        let i = notes[3]
+        let x = 10 + i / 2 * 3
+        if i % 2 == 0 {
+            o.build(game.HOMES, x, y - 2)
+        } else {
+            o.build(if c.ind_valve > c.com_valve { game.FACTORIES } else { game.SHOPS }, x, y + 2)
+        }
+        notes[3] += 1
+        lots -= 1
+    }
+}

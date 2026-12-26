@@ -1,0 +1,47 @@
+/// Oona Brask: lays rail in long bands, a plant at each head, and never a road.
+namespace mayor
+
+// Notes: 0 begun, 1 band in work, 2 band laid, 3 zone slot in the band (0 to 71).
+// A band: a plant, a rail line, and a wire above and below it. Homes go above the rail, shops and factories below.
+
+const FIRST: i32 = 10
+const STEP: i32 = 14
+const BANDS: i32 = 7
+const SLOTS: i32 = 72
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[0] == 0 {
+        notes[0] = 1
+        o.tax(9)
+    }
+    if notes[1] >= BANDS { return }
+    let yb = FIRST + notes[1] * STEP
+    if notes[2] == 0 {
+        if c.funds < 6000 { return }
+        o.build(game.COAL_PLANT, 3, yb - 6)
+        o.line(game.RAIL, 6, yb, 116, yb)
+        o.line(game.WIRE, 6, yb - 4, 117, yb - 4)
+        o.line(game.WIRE, 6, yb + 4, 117, yb + 4)
+        o.line(game.WIRE, 117, yb - 4, 117, yb + 4)
+        notes[2] = 1
+        return
+    }
+    let budget: i32 = if c.funds / 1000 > 12 { 12 } else { c.funds / 1000 }
+    let put = 0i32
+    while put < budget && notes[3] < SLOTS {
+        let i = notes[3]
+        let x = 8 + i / 2 * 3
+        if i % 2 == 0 {
+            o.build(game.HOMES, x, yb - 2)
+        } else {
+            o.build(if i / 2 % 4 == 3 { game.FACTORIES } else { game.SHOPS }, x, yb + 2)
+        }
+        notes[3] += 1
+        put += 1
+    }
+    if notes[3] >= SLOTS {
+        notes[1] += 1
+        notes[2] = 0
+        notes[3] = 0
+    }
+}

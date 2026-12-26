@@ -1,0 +1,49 @@
+/// Dagny Holm: taxes hard, funds police in full, and posts a station on each strip.
+namespace mayor
+
+// Notes: 0 begun, 1 strip in work (0 to 11), 2 strip laid, 3 lot slot in the strip (0 to 71).
+// A strip is eight rows: a wire row, a plant with its lot row above a street, the street, the lot row below it, and
+// the next wire. A road at the west edge joins the streets; a police station stands east of the lots on each strip.
+
+const STRIPS: i32 = 12
+const SLOTS: i32 = 72
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[0] == 0 {
+        notes[0] = 1
+        o.tax(11)
+        o.fund(1, 100)
+        o.fund(2, 100)
+        o.fund(0, 50)
+    }
+    if notes[1] >= STRIPS { return }
+    let w = notes[1] * 8
+    if notes[2] == 0 {
+        if c.funds < 9000 { return }
+        o.build(game.COAL_PLANT, 3, w + 1)
+        o.build(game.POLICE_STATION, 117, w + 2)
+        o.line(game.WIRE, 6, w, 113, w)
+        o.line(game.ROAD, 1, w + 4, 113, w + 4)
+        o.line(game.ROAD, 1, w + 4, 1, w + 12)
+        notes[2] = 1
+        return
+    }
+    let budget: i32 = if c.funds / 1000 > 12 { 12 } else { c.funds / 1000 }
+    let put = 0i32
+    while put < budget && notes[3] < SLOTS {
+        let i = notes[3]
+        let x = 8 + i / 2 * 3
+        if i % 2 == 0 {
+            o.build(game.HOMES, x, w + 2)
+        } else {
+            o.build(if c.ind_valve > c.com_valve { game.FACTORIES } else { game.SHOPS }, x, w + 6)
+        }
+        notes[3] += 1
+        put += 1
+    }
+    if notes[3] >= SLOTS {
+        notes[1] += 1
+        notes[2] = 0
+        notes[3] = 0
+    }
+}

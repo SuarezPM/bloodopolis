@@ -1,0 +1,83 @@
+/// Ysolde Penhallow: one long street snakes across the land, a plant at each bend.
+namespace mayor
+
+// Notes: 0 begun, 1 bend in work (0 to 11), 2 bend laid, 3 lot slot on the bend (0 to 71), 4 the repair cursor.
+// The street runs along rows 4, 12, 20 and so on, and each row is joined to the next at the east end, then at the
+// west end, and so on. A plant and a wire row lie above each street; lots lie above and below it.
+
+const BENDS: i32 = 12
+const SLOTS: i32 = 72
+
+/// Looks at a few plants and lots each month, and clears and builds again whatever is rubble.
+@inline(never)
+fn repair(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if c.funds < 4000 { return }
+    for _ in 0..4 {
+        notes[4] = (notes[4] + 1) % (BENDS * 73)
+        let b = notes[4] / 73
+        let s = notes[4] % 73
+        let w = b * 8
+        if s == 72 {
+            if c.tile(3, w + 1) >= game.RUBBLE && c.tile(3, w + 1) <= game.LASTRUBBLE {
+                for r in 0i32..4 { o.line(game.DOZER, 2, w + r, 5, w + r) }
+                o.build(game.COAL_PLANT, 3, w + 1)
+            }
+        } else {
+            let x = 8 + s / 2 * 3
+            let y = if s % 2 == 0 { w + 2 } else { w + 6 }
+            if c.tile(x, y) >= game.RUBBLE && c.tile(x, y) <= game.LASTRUBBLE {
+                o.build(game.DOZER, x, y)
+                o.build(if s % 2 == 0 { game.HOMES } else { game.SHOPS }, x, y)
+            }
+        }
+    }
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[0] == 0 {
+        notes[0] = 1
+        o.tax(10)
+        o.fund(0, 100)
+        o.fund(2, 60)
+    }
+    if notes[1] >= BENDS {
+        repair(c, mut o, mut notes)
+        return
+    }
+    let w = notes[1] * 8
+    if notes[2] == 0 {
+        if c.funds < 9000 { return }
+        o.build(game.COAL_PLANT, 3, w + 1)
+        o.line(game.WIRE, 6, w, 113, w)
+        o.line(game.ROAD, 1, w + 4, 117, w + 4)
+        // the join to the next row: east on the even bends, west on the odd ones
+        if notes[1] % 2 == 0 {
+            o.line(game.ROAD, 117, w + 4, 117, w + 12)
+        } else {
+            o.line(game.ROAD, 1, w + 4, 1, w + 12)
+        }
+        notes[2] = 1
+        return
+    }
+    let budget: i32 = if c.funds / 1000 > 12 { 12 } else { c.funds / 1000 }
+    let put = 0i32
+    while put < budget && notes[3] < SLOTS {
+        let i = notes[3]
+        let x = 8 + i / 2 * 3
+        if i == 0 {
+            // a fire station takes the first lot of each bend
+            o.build(game.FIRE_STATION, x, w + 2)
+        } else if i % 2 == 0 {
+            o.build(game.HOMES, x, w + 2)
+        } else {
+            o.build(if c.ind_valve > c.com_valve { game.FACTORIES } else { game.SHOPS }, x, w + 6)
+        }
+        notes[3] += 1
+        put += 1
+    }
+    if notes[3] >= SLOTS {
+        notes[1] += 1
+        notes[2] = 0
+        notes[3] = 0
+    }
+}

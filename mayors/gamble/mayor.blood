@@ -1,0 +1,48 @@
+/// Lucan Dorrit: no tax, all the money on the table at once, hoping to win.
+namespace mayor
+
+// Notes: 0 begun, 1 the next item of the plan (0 to 911, then again). The plan is twelve bands of 76 items: a plant, a wire row,
+// a street, a join to the next street, and 72 lots. Each month he issues sixty items whether or not he can pay.
+// Orders he can't pay for do nothing, and he doesn't ask why.
+
+const BANDS: i32 = 12
+const ITEMS: i32 = 76
+const PER_MONTH: i32 = 60
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[0] == 0 {
+        notes[0] = 1
+        o.tax(0)
+    }
+    // once the whole plan is on the table, he bets it again, item by item, on whatever has burned
+    if notes[1] >= BANDS * ITEMS { notes[1] = 0 }
+    let n = 0i32
+    while n < PER_MONTH {
+        let k = notes[1] / ITEMS
+        let s = notes[1] % ITEMS
+        let w = k * 8
+        if s == 0 {
+            o.build(game.COAL_PLANT, 3, w + 1)
+        } else if s == 1 {
+            o.line(game.WIRE, 6, w, 113, w)
+        } else if s == 2 {
+            o.line(game.ROAD, 1, w + 4, 117, w + 4)
+        } else if s == 3 {
+            if k % 2 == 0 {
+                o.line(game.ROAD, 117, w + 4, 117, w + 12)
+            } else {
+                o.line(game.ROAD, 1, w + 4, 1, w + 12)
+            }
+        } else {
+            let i = s - 4
+            let x = 8 + i / 2 * 3
+            if i % 2 == 0 {
+                o.build(game.HOMES, x, w + 2)
+            } else {
+                o.build(game.FACTORIES, x, w + 6)
+            }
+        }
+        notes[1] += 1
+        n += 1
+    }
+}

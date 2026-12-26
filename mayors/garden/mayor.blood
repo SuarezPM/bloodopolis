@@ -1,0 +1,60 @@
+/// Piet Anselm: parks everywhere, a nuclear plant, homes among the trees.
+namespace mayor
+
+// Notes: 0 begun, 1 strip in work (0 to 11), 2 strip laid, 3 lot slot in the strip (0 to 71).
+// A strip is eight rows as in a grid of streets: a wire row, a nuclear plant with homes above a street and parks and
+// a few shops or factories below it, as the city needs. Every eighth lot above the street is a park of its own.
+
+const STRIPS: i32 = 12
+const SLOTS: i32 = 72
+
+/// A park of nine cells with its middle at (x, y).
+@inline(never)
+fn park9(mut o: game.Orders, x: i32, y: i32) {
+    o.line(game.PARK, x - 1, y - 1, x + 1, y - 1)
+    o.line(game.PARK, x - 1, y, x + 1, y)
+    o.line(game.PARK, x - 1, y + 1, x + 1, y + 1)
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[0] == 0 {
+        notes[0] = 1
+        o.tax(8)
+        o.fund(2, 100)
+    }
+    if notes[1] >= STRIPS { return }
+    let w = notes[1] * 8
+    if notes[2] == 0 {
+        if c.funds < 6000 { return }
+        o.build(game.NUCLEAR_PLANT, 3, w + 1)
+        o.line(game.WIRE, 6, w, 113, w)
+        o.line(game.ROAD, 1, w + 4, 113, w + 4)
+        o.line(game.ROAD, 1, w + 4, 1, w + 12)
+        notes[2] = 1
+        return
+    }
+    let budget: i32 = if c.funds / 1000 > 12 { 12 } else { c.funds / 1000 }
+    let put = 0i32
+    while put < budget && notes[3] < SLOTS {
+        let i = notes[3]
+        let x = 8 + i / 2 * 3
+        if i % 2 == 0 {
+            if i % 16 == 0 {
+                park9(mut o, x, w + 2)
+            } else {
+                o.build(game.HOMES, x, w + 2)
+            }
+        } else if i % 4 == 1 {
+            o.build(if c.ind_valve > c.com_valve { game.FACTORIES } else { game.SHOPS }, x, w + 6)
+        } else {
+            o.line(game.PARK, x - 1, w + 6, x + 1, w + 6)
+        }
+        notes[3] += 1
+        put += 1
+    }
+    if notes[3] >= SLOTS {
+        notes[1] += 1
+        notes[2] = 0
+        notes[3] = 0
+    }
+}

@@ -1,0 +1,48 @@
+/// Matilde Orrin: builds small round villages far apart, each with its own plant.
+namespace mayor
+
+// Notes: 0 begun, 1 villages built (0 to 15). Each village is a ring of road about six cells from its middle, seven
+// lots inside the ring around a coal plant at the middle, and two wires that join the lots to the plant.
+
+const CX: [i32; 5] = [12, 36, 60, 84, 108]
+const CY: [i32; 3] = [14, 46, 80]
+const ZX: [i32; 7] = [0, 4, 0, -4, -3, 3, -3]
+const ZY: [i32; 7] = [-4, 0, 4, 0, -3, -3, 3]
+
+/// Whether a cell (dx, dy) from the middle of a village is used by its plant, its lots or its wires.
+@inline(never)
+fn taken(dx: i32, dy: i32) -> bool {
+    if dx >= -1 && dx <= 2 && dy >= -1 && dy <= 2 { return true }
+    if dx == -2 && dy == 0 { return true }
+    if dx == 0 && dy == -2 { return true }
+    for k in 0i32..7 {
+        if game.abs(dx - ZX[k.to_u64()]) <= 1 && game.abs(dy - ZY[k.to_u64()]) <= 1 { return true }
+    }
+    false
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[0] == 0 {
+        notes[0] = 1
+        o.tax(7)
+    }
+    if notes[1] >= 15 || c.funds < 6000 { return }
+    let cx = CX[(notes[1] % 5).to_u64()]
+    let cy = CY[(notes[1] / 5).to_u64()]
+    // the ring: every road cell between six and seven cells from the middle
+    for dx in -7i32..8 {
+        for dy in -7i32..8 {
+            let d2 = dx * dx + dy * dy
+            if d2 >= 36 && d2 <= 50 && !taken(dx, dy) {
+                o.build(game.ROAD, cx + dx, cy + dy)
+            }
+        }
+    }
+    o.build(game.COAL_PLANT, cx, cy)
+    o.build(game.WIRE, cx - 2, cy)
+    o.build(game.WIRE, cx, cy - 2)
+    for k in 0i32..7 {
+        o.build(if k % 3 == 1 { game.FACTORIES } else if k % 3 == 2 { game.SHOPS } else { game.HOMES }, cx + ZX[k.to_u64()], cy + ZY[k.to_u64()])
+    }
+    notes[1] += 1
+}

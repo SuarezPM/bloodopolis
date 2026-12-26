@@ -1,0 +1,74 @@
+/// Verity Blount: taxes nobody, lays a plus of roads, lives on her starting money.
+namespace mayor
+
+// Notes: 0 begun, 1 the plus laid, 2 lot slot (0 to 71), 3 the row R of the street across the plus.
+// The plus: a road along row R and one along column 60. Homes above it and shops or factories below it, on a wire row
+// each side; a plant on the west end joins them, and a wire column links the two rows. Lots are skipped where the column runs.
+
+const SLOTS: i32 = 72
+
+/// How much land (dirt or woods) lies in the row y across the plus.
+@inline(never)
+fn land_row(c: game.City, y: i32) -> i32 {
+    let n = 0i32
+    for x in 2i32..118 {
+        let t = c.tile(x, y)
+        if t == game.DIRT || (t >= game.TREEBASE && t <= game.WOODS5) { n += 1 }
+    }
+    n
+}
+
+/// Whether the 4 by 4 plant with its middle at (x, y) stands on dry land.
+@inline(never)
+fn dry_plant(c: game.City, x: i32, y: i32) -> bool {
+    for xx in x - 1..x + 3 {
+        for yy in y - 1..y + 3 {
+            let t = c.tile(xx, yy)
+            if !(t == game.DIRT || (t >= game.TREEBASE && t <= game.WOODS5)) { return false }
+        }
+    }
+    true
+}
+
+pub fn govern(c: game.City, mut o: game.Orders, mut notes: [i32]) {
+    if notes[0] == 0 {
+        notes[0] = 1
+        o.tax(0)
+    }
+    if notes[1] == 0 {
+        if c.funds < 15000 { return }
+        // the row with the most land on its five strips, where the plant also stands on dry land
+        let best = -1i32
+        for r in 12i32..88 {
+            let v = land_row(c, r - 4) + land_row(c, r - 2) + land_row(c, r) + land_row(c, r + 2) + land_row(c, r + 4)
+            if v > best && dry_plant(c, 3, r - 3) {
+                best = v
+                notes[3] = r
+            }
+        }
+        let r = notes[3]
+        o.line(game.ROAD, 1, r, 117, r)
+        o.line(game.ROAD, 60, 1, 60, 98)
+        o.line(game.WIRE, 6, r - 4, 113, r - 4)
+        o.line(game.WIRE, 6, r + 4, 113, r + 4)
+        o.line(game.WIRE, 6, r - 4, 6, r + 4)
+        o.build(game.COAL_PLANT, 3, r - 3)
+        notes[1] = 1
+        return
+    }
+    let r = notes[3]
+    // a lot only while the money lasts: he keeps 10000 in reserve
+    let put = 0i32
+    while put < 6 && notes[2] < SLOTS && c.funds > 10000 {
+        let i = notes[2]
+        let x = 8 + i / 2 * 3
+        notes[2] += 1
+        if x >= 58 && x <= 62 { continue }
+        if i % 2 == 0 {
+            o.build(game.HOMES, x, r - 2)
+        } else {
+            o.build(if c.ind_valve > c.com_valve { game.FACTORIES } else { game.SHOPS }, x, r + 2)
+        }
+        put += 1
+    }
+}
