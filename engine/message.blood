@@ -1,0 +1,98 @@
+namespace bloodcity
+
+pub const MESSAGE_NOT_ENOUGH_POWER: i32 = 40
+pub const MESSAGE_NO_MONEY: i32 = 29
+pub const MESSAGE_FIRE_REPORTED: i32 = 20
+pub const MESSAGE_MONSTER_SIGHTED: i32 = 21
+pub const MESSAGE_TORNADO_SIGHTED: i32 = 22
+pub const MESSAGE_EARTHQUAKE: i32 = 23
+pub const MESSAGE_PLANE_CRASHED: i32 = 24
+pub const MESSAGE_SHIP_CRASHED: i32 = 25
+pub const MESSAGE_TRAIN_CRASHED: i32 = 26
+pub const MESSAGE_HELICOPTER_CRASHED: i32 = 27
+pub const MESSAGE_FIREBOMBING: i32 = 30
+pub const MESSAGE_EXPLOSION_REPORTED: i32 = 32
+pub const MESSAGE_REACHED_TOWN: i32 = 35
+pub const MESSAGE_HEAVY_TRAFFIC: i32 = 41
+pub const MESSAGE_FLOODING_REPORTED: i32 = 42
+pub const MESSAGE_NUCLEAR_MELTDOWN: i32 = 43
+pub const MESSAGE_SCENARIO_WON: i32 = 47
+pub const MESSAGE_SCENARIO_LOST: i32 = 48
+
+fn City.message_if(mut c: City, what: i32, yes: bool) {
+    if yes { c.message(what) }
+}
+
+fn City.picture_if(mut c: City, what: i32, yes: bool) {
+    if yes { c.tell(what, -1, -1, PICTURE) }
+}
+
+pub fn City.send_messages(mut c: City) {
+    if c.scenario > 0 && c.score_type > 0 && c.score_wait > 0 {
+        c.score_wait -= 1
+        if c.score_wait == 0 { c.scenario_score() }
+    }
+    c.check_growth()
+    let zones = c.res_zone_pop + c.com_zone_pop + c.ind_zone_pop
+    c.total_zone_pop = zones
+    match c.city_time & 63 {
+        1 => c.message_if(1, zones / 4 >= c.res_zone_pop)
+        5 => c.message_if(2, zones / 8 >= c.com_zone_pop)
+        10 => c.message_if(3, zones / 8 >= c.ind_zone_pop)
+        14 => c.message_if(4, zones > 10 && zones * 2 > c.road_total)
+        18 => c.message_if(5, zones > 50 && zones > c.rail_total)
+        22 => c.message_if(6, zones > 10 && c.nuclear_pop + c.coal_pop == 0)
+        26 => {
+            c.res_cap = c.res_pop > 500 && c.stadium_pop == 0
+            c.message_if(7, c.res_cap)
+        }
+        28 => {
+            c.ind_cap = c.ind_pop > 70 && c.seaport_pop == 0
+            c.message_if(8, c.ind_cap)
+        }
+        30 => {
+            c.com_cap = c.com_pop > 100 && c.airport_pop == 0
+            c.message_if(9, c.com_cap)
+        }
+        32 => {
+            let all = (c.unpowered_zones + c.powered_zones).to_f32()
+            c.message_if(15, all > 0.0 && (c.powered_zones.to_f32() / all).to_f64() < 0.7)
+        }
+        35 => c.picture_if(10, c.pollution_average > 60)
+        42 => c.picture_if(11, c.crime_average > 100)
+        45 => c.message_if(13, c.total_pop > 60 && c.fire_station_pop == 0)
+        48 => c.message_if(14, c.total_pop > 60 && c.police_station_pop == 0)
+        51 => c.message_if(16, c.city_tax > 12)
+        54 => c.message_if(17, c.road_effect < 20 && c.road_total > 30)
+        57 => c.message_if(18, c.fire_effect < 700 && c.total_pop > 20)
+        60 => c.message_if(19, c.police_effect < 700 && c.total_pop > 20)
+        63 => c.picture_if(12, c.traffic_average > 60)
+        _ => {}
+    }
+}
+
+fn City.check_growth(mut c: City) {
+    if c.city_time & 3 != 0 { return }
+    let pop = c.population()
+    let class = class_of(pop)
+    if c.city_pop_last > 0 && class_of(c.city_pop_last) != class && class > 0 {
+        let what = MESSAGE_REACHED_TOWN + class - 1
+        if what != c.category_last {
+            c.tell(what, -1, -1, PICTURE)
+            c.category_last = what
+        }
+    }
+    c.city_pop_last = pop
+}
+
+/// 1 Dullsville, 2 San Francisco, 3 Hamburg, 4 Bern, 5 Tokyo, 6 Detroit, 7 Boston, 8 Rio.
+fn City.scenario_score(mut c: City) {
+    let won = match c.score_type {
+        1 | 2 | 3 => c.city_class >= 4
+        4 => c.traffic_average < 80
+        6 => c.crime_average < 60
+        _ => c.city_score > 500
+    }
+    c.tell(if won { MESSAGE_SCENARIO_WON } else { MESSAGE_SCENARIO_LOST }, -1, -1, PICTURE | IMPORTANT)
+    if !won { c.message(LOST) }
+}

@@ -1,0 +1,88 @@
+namespace bloodcity
+
+// The engine without a screen, with the arguments and the output of check/reference.cpp.
+
+pub fn City.zero() -> City {
+    let s = Sprite {
+        next: 0, kind: 0, frame: 0, x: 0, y: 0, orig_x: 0, orig_y: 0, dest_x: 0, dest_y: 0, count: 0, sound_count: 0,
+        dir: 0, new_dir: 0, step: 0, flag: 0,
+    }
+    City {
+        map: [0; 12000], power: [0; 12000], pop_density: [0; 3000], traffic: [0; 3000], pollution: [0; 3000],
+        land_value: [0; 3000], crime: [0; 3000], temp1: [0; 3000], temp2: [0; 3000], terrain: [0; 750],
+        temp3: [0; 750], growth: [0; 195], fire_station: [0; 195], fire_effect_map: [0; 195],
+        police_station: [0; 195], police_effect_map: [0; 195], com_rate: [0; 195], res_hist: [0; 240],
+        com_hist: [0; 240], ind_hist: [0; 240], money_hist: [0; 240], pollution_hist: [0; 240],
+        crime_hist: [0; 240], misc_hist: [0; 120], power_stack: [0; 3000], drive_stack: [0; 32],
+        sprites: [s; 200], sprite_of: [0; 8], votes: [0; 11], problems: [0; 4], events: [0; 32], funds: 0,
+        city_time: 0, city_month: 0, city_year: 0, city_pop: 0, city_pop_delta: 0, city_class: 0, city_score: 0,
+        city_score_delta: 0, city_yes: 0, assessed_value: 0, city_tax: 0, level: 0, res_valve: 0, com_valve: 0,
+        ind_valve: 0, road_percent: 0.0, police_percent: 0.0, fire_percent: 0.0, road_fund: 0, police_fund: 0,
+        fire_fund: 0, road_value: 0, police_value: 0, fire_value: 0, road_spend: 0, police_spend: 0,
+        fire_spend: 0, tax_fund: 0, cash_flow: 0, auto_budget: false, auto_bulldoze: false, disasters: false,
+        res_cap: false, com_cap: false, ind_cap: false, do_initial_eval: false, mine: false, speed: 0, scenario: 0,
+        score_type: 0, score_wait: 0, disaster_event: 0, disaster_wait: 0, event_count: 0, road_total: 0,
+        rail_total: 0, fire_pop: 0, res_pop: 0, com_pop: 0, ind_pop: 0, total_pop: 0, total_pop_last: 0,
+        res_zone_pop: 0, com_zone_pop: 0, ind_zone_pop: 0, total_zone_pop: 0, hospital_pop: 0, church_pop: 0,
+        faith: 0, stadium_pop: 0, police_station_pop: 0, fire_station_pop: 0, coal_pop: 0, nuclear_pop: 0,
+        seaport_pop: 0, airport_pop: 0, need_hospital: 0, need_church: 0, crime_average: 0, pollution_average: 0,
+        land_value_average: 0, traffic_average: 0, road_effect: 0, police_effect: 0, fire_effect: 0,
+        tax_average: 0, crime_ramp: 0, pollution_ramp: 0, external_market: 0.0, flood_count: 0, powered_zones: 0,
+        unpowered_zones: 0, city_pop_last: 0, category_last: 0, init_load: 0, sim_cycle: 0, phase: 0,
+        speed_cycle: 0, starting_year: 0, center_x: 0, center_y: 0, pollution_max_x: 0, pollution_max_y: 0,
+        crime_max_x: 0, crime_max_y: 0, power_top: 0, drive_top: 0, sprite_list: 0, sprite_free: 0,
+        sprite_used: 0, sprite_cycle: 0, abs_dist: 0, clock_seed: 0, next_random: 0,
+    }
+}
+
+fn push_hex(mut out: std.bytes.Bytes, v: u64) {
+    let i = 64u64
+    while i > 0 {
+        i -= 4
+        let d = (v >> i & 15).to_u8()
+        out.push_byte(if d < 10 { d + '0' } else { d - 10 + 'a' })
+    }
+}
+
+fn number(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let a = std.os.args()
+    if a.len() < 4 { return 2 }
+    let steps = number(a[0])
+    let animate = number(a[2]) != 0
+    let dump = number(std.sys.Env.var("DUMP") ?? "-2")
+    let c = City.zero()
+    c.start(1000000000)
+    if a[3] != "new" {
+        let file = std.sys.Fs.read(a[3])?
+        if file.len() != FILE_SIZE { return 4 }
+        c.load(file)
+    }
+    c.next_random = number(a[1]).to_u32()
+    let out = std.bytes.Bytes.new()
+    let h = c.parts(mut out, dump == -1)
+    if dump == -2 {
+        out.push_str("-1 ")
+        push_hex(mut out, h)
+        out.push_str("\n")
+    }
+    for t in 0i64..steps {
+        if dump != -2 && t > dump { break }
+        c.tick()
+        if animate { c.animate() }
+        if dump == -2 || t == dump { h = c.parts(mut out, t == dump) }
+        if dump == -2 {
+            out.push_i64(t)
+            out.push_str(" ")
+            push_hex(mut out, h)
+            out.push_str("\n")
+        }
+        if out.len() > 60000 {
+            std.sys.Stdio.write_out(out.view_of())?
+            out.clear()
+        }
+    }
+    std.sys.Stdio.write_out(out.view_of())?
+    0
+}

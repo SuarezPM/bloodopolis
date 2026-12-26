@@ -1,0 +1,50 @@
+namespace bloodcity
+
+
+fn City.conducts(c: City, x: i32, y: i32) -> bool {
+    on_map(x, y) && c.cell(x, y) & CONDBIT != 0 && c.power[(x * H + y).to_u64()] == 0
+}
+
+pub fn City.push_power(mut c: City, x: i32, y: i32) {
+    if c.power_top < 2998 {
+        c.power_top += 1
+        c.power_stack[c.power_top.to_u64()] = (x * H + y).to_u16()
+    }
+}
+
+/// Follows the wires from every power plant until the power runs out.
+pub fn City.power_scan(mut c: City) {
+    for p in mut c.power { p = 0 }
+    let most = c.coal_pop * 700 + c.nuclear_pop * 2000
+    let used = 0i32
+    while c.power_top > 0 {
+        let here = c.power_stack[c.power_top.to_u64()].to_i32()
+        c.power_top -= 1
+        let x = here / H
+        let y = here % H
+        let go = 4u64
+        loop {
+            used += 1
+            if used > most {
+                c.message(MESSAGE_NOT_ENOUGH_POWER)
+                return
+            }
+            if go < 4 {
+                x += DX[go]
+                y += DY[go]
+            }
+            c.power[(x * H + y).to_u64()] = 1
+            let ways = 0i32
+            let d = 0u64
+            while d < 4 && ways < 2 {
+                if c.conducts(x + DX[d], y + DY[d]) {
+                    ways += 1
+                    go = d
+                }
+                d += 1
+            }
+            if ways > 1 { c.push_power(x, y) }
+            if ways == 0 { break }
+        }
+    }
+}

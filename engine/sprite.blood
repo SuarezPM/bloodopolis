@@ -1,0 +1,600 @@
+namespace bloodcity
+
+// Everything that moves. The list runs from the newest to the oldest, as in the original.
+// The original also has a bus, but nothing ever starts it; it is left out.
+
+pub const TRAIN: i32 = 1
+pub const HELICOPTER: i32 = 2
+pub const AIRPLANE: i32 = 3
+pub const SHIP: i32 = 4
+pub const MONSTER: i32 = 5
+pub const TORNADO: i32 = 6
+pub const EXPLOSION: i32 = 7
+
+// The middle of a sprite, seen from its place.
+const HOT_X: [i32; 8] = [0, 40, 40, 48, 48, 40, 40, 40]
+const HOT_Y: [i32; 8] = [0, -8, -8, 16, 0, 16, 36, 16]
+
+fn Sprite.hot_x(s: Sprite) -> i32 { s.x + HOT_X[s.kind.to_u64()] }
+
+fn Sprite.hot_y(s: Sprite) -> i32 { s.y + HOT_Y[s.kind.to_u64()] }
+
+fn Sprite.is_outside(s: Sprite) -> bool {
+    let x = s.hot_x()
+    let y = s.hot_y()
+    x < 0 || y < 0 || x >= W * 16 || y >= H * 16
+}
+
+fn collide(a: Sprite, b: Sprite) -> bool {
+    a.frame != 0 && b.frame != 0 && abs(a.hot_x() - b.hot_x()) + abs(a.hot_y() - b.hot_y()) < 30
+}
+
+/// Place plus 1 of the sprite of this kind that is under way, or 0.
+pub fn City.get_sprite(c: City, kind: i32) -> i32 {
+    let s = c.sprite_of[kind.to_u64()]
+    if s == 0 || c.sprites[(s - 1).to_u64()].frame == 0 { 0 } else { s }
+}
+
+fn City.new_sprite(mut c: City, kind: i32, x: i32, y: i32) {
+    let s = c.sprite_free
+    if s > 0 {
+        c.sprite_free = c.sprites[(s - 1).to_u64()].next
+    } else if c.sprite_used < SPRITES {
+        c.sprite_used += 1
+        s = c.sprite_used
+    } else {
+        return
+    }
+    c.start_sprite(s, kind, x, y)
+    c.sprites[(s - 1).to_u64()].next = c.sprite_list
+    c.sprite_list = s
+}
+
+pub fn City.make_sprite(mut c: City, kind: i32, x: i32, y: i32) {
+    let s = c.sprite_of[kind.to_u64()]
+    if s == 0 { c.new_sprite(kind, x, y) } else { c.start_sprite(s, kind, x, y) }
+}
+
+fn City.start_sprite(mut c: City, place: i32, kind: i32, x: i32, y: i32) {
+    if c.sprite_of[kind.to_u64()] == 0 { c.sprite_of[kind.to_u64()] = place }
+    let s = Sprite {
+        next: c.sprites[(place - 1).to_u64()].next, kind, frame: 1, x, y, orig_x: 0, orig_y: 0, dest_x: 0, dest_y: 0,
+        count: 0, sound_count: 0, dir: 0, new_dir: 0, step: 0, flag: 0,
+    }
+    match kind {
+        TRAIN => {
+            s.dir = 4
+        }
+        SHIP => {
+            s.frame = if x < 64 { 3 } else if x >= (W - 4) * 16 { 7 } else if y < 64 { 5 } else if y >= (H - 4) * 16 { 1 } else { 3 }
+            s.new_dir = s.frame
+            s.dir = 10
+            s.count = 1
+        }
+        MONSTER => {
+            let south = y > H * 8
+            s.frame = if x > W * 8 { if south { 10 } else { 7 } } else if south { 1 } else { 4 }
+            s.count = 1000
+            s.dest_x = c.pollution_max_x * 16
+            s.dest_y = c.pollution_max_y * 16
+            s.orig_x = x
+            s.orig_y = y
+        }
+        HELICOPTER => {
+            s.frame = 5
+            s.count = 1500
+            s.dest_x = c.random(W * 16 - 1)
+            s.dest_y = c.random(H * 16 - 1)
+            s.orig_x = x - 30
+            s.orig_y = y
+        }
+        AIRPLANE => {
+            if x > (W - 20) * 16 {
+                s.x -= 148
+                s.dest_x = s.x - 200
+                s.frame = 7
+            } else {
+                s.dest_x = s.x + 200
+                s.frame = 11
+            }
+            s.dest_y = y
+        }
+        TORNADO => {
+            s.count = 200
+        }
+        _ => {}
+    }
+    c.sprites[(place - 1).to_u64()] = s
+}
+
+pub fn City.stop_sprites(mut c: City) {
+    let i = c.sprite_list
+    while i > 0 {
+        c.sprites[(i - 1).to_u64()].frame = 0
+        i = c.sprites[(i - 1).to_u64()].next
+    }
+}
+
+fn City.drop_sprite(mut c: City, gone: i32) {
+    let s = c.sprites[(gone - 1).to_u64()]
+    if c.sprite_of[s.kind.to_u64()] == gone { c.sprite_of[s.kind.to_u64()] = 0 }
+    if c.sprite_list == gone {
+        c.sprite_list = s.next
+    } else {
+        let i = c.sprite_list
+        while i > 0 {
+            let next = c.sprites[(i - 1).to_u64()].next
+            if next == gone {
+                c.sprites[(i - 1).to_u64()].next = s.next
+                break
+            }
+            i = next
+        }
+    }
+    c.sprites[(gone - 1).to_u64()].next = c.sprite_free
+    c.sprite_free = gone
+}
+
+pub fn City.move_sprites(mut c: City) {
+    c.sprite_cycle = short(c.sprite_cycle + 1)
+    let i = c.sprite_list
+    while i > 0 {
+        let p = (i - 1).to_u64()
+        if c.sprites[p].frame > 0 {
+            match c.sprites[p].kind {
+                TRAIN => c.move_train(p)
+                HELICOPTER => c.move_copter(p)
+                AIRPLANE => c.move_plane(p)
+                SHIP => c.move_ship(p)
+                MONSTER => c.move_monster(p)
+                TORNADO => c.move_tornado(p)
+                _ => c.move_explosion(p)
+            }
+            i = c.sprites[p].next
+        } else {
+            let next = c.sprites[p].next
+            c.drop_sprite(i)
+            i = next
+        }
+    }
+}
+
+/// The tile at a point of 16 by 16 to a cell, or -1.
+fn City.tile_at(c: City, x: i32, y: i32) -> i32 { if on_map(x >> 4, y >> 4) { c.tile(x >> 4, y >> 4) } else { -1 } }
+
+/// One step of 45 degrees from direction p towards d.
+fn turn_to(p: i32, d: i32) -> i32 {
+    if p == d { return p }
+    let q = if (p < d) == (abs(p - d) < 4) { p + 1 } else { p - 1 }
+    if q > 8 { 1 } else if q < 1 { 8 } else { q }
+}
+
+const DIRECTIONS: [i32; 13] = [0, 3, 2, 1, 3, 4, 5, 7, 6, 5, 7, 8, 1]
+
+/// The direction from one point to another; the distance stays in `abs_dist`.
+fn City.direction(mut c: City, x: i32, y: i32, to_x: i32, to_y: i32) -> i32 {
+    let dx = to_x - x
+    let dy = to_y - y
+    let z: i32 = if dx < 0 { if dy < 0 { 11 } else { 8 } } else if dy < 0 { 2 } else { 5 }
+    c.abs_dist = abs(dx) + abs(dy)
+    if abs(dx) * 2 < abs(dy) { z += 1 }
+    DIRECTIONS[z.to_u64()]
+}
+
+const TRAIN_LOOK_X: [i32; 4] = [0, 16, 0, -16]
+const TRAIN_LOOK_Y: [i32; 4] = [-16, 0, 16, 0]
+const TRAIN_X: [i32; 5] = [0, 4, 0, -4, 0]
+const TRAIN_Y: [i32; 5] = [-4, 0, 4, 0, 0]
+const TRAIN_FRAME: [i32; 5] = [1, 2, 1, 2, 5]
+
+fn City.move_train(mut c: City, p: u64) {
+    let s = c.sprites[p]
+    if s.frame == 3 || s.frame == 4 { s.frame = TRAIN_FRAME[s.dir.to_u64()] }
+    s.x += TRAIN_X[s.dir.to_u64()]
+    s.y += TRAIN_Y[s.dir.to_u64()]
+    if c.sprite_cycle & 3 == 0 {
+        let first = c.random16() & 3
+        for z in first..first + 4 {
+            let d = z & 3
+            if s.dir != 4 && d == (s.dir + 2) & 3 { continue }
+            let t = c.tile_at(s.x + TRAIN_LOOK_X[d.to_u64()] + 48, s.y + TRAIN_LOOK_Y[d.to_u64()])
+            if (t >= RAILBASE && t <= LASTRAIL) || t == RAILVPOWERH || t == RAILHPOWERV {
+                s.frame = if s.dir != d && s.dir != 4 {
+                    if s.dir + d == 3 { 3 } else { 4 }
+                } else {
+                    TRAIN_FRAME[d.to_u64()]
+                }
+                if t == HRAIL || t == VRAIL { s.frame = 5 }
+                s.dir = d
+                c.sprites[p] = s
+                return
+            }
+        }
+        if s.dir == 4 { s.frame = 0 } else { s.dir = 4 }
+    }
+    c.sprites[p] = s
+}
+
+const COPTER_X: [i32; 9] = [0, 0, 3, 5, 3, 0, -3, -5, -3]
+const COPTER_Y: [i32; 9] = [0, -5, -3, 0, 3, 5, 3, 0, -3]
+
+fn City.move_copter(mut c: City, p: u64) {
+    let s = c.sprites[p]
+    if s.sound_count > 0 { s.sound_count -= 1 }
+    if s.count > 0 { s.count -= 1 }
+    if s.count == 0 {
+        let chase = c.get_sprite(MONSTER)
+        if chase == 0 { chase = c.get_sprite(TORNADO) }
+        if chase > 0 {
+            s.dest_x = c.sprites[(chase - 1).to_u64()].x
+            s.dest_y = c.sprites[(chase - 1).to_u64()].y
+        } else {
+            s.dest_x = s.orig_x
+            s.dest_y = s.orig_y
+        }
+        c.direction(s.x, s.y, s.orig_x, s.orig_y)
+        if c.abs_dist < 30 {
+            s.frame = 0
+            c.sprites[p] = s
+            return
+        }
+    }
+    if s.sound_count == 0 {
+        let x = (s.x + 48) / 16
+        let y = s.y / 16
+        if on_map(x, y) && c.traffic[at2(x, y)] > 170 && c.random16() & 7 == 0 {
+            c.tell(MESSAGE_HEAVY_TRAFFIC, x + 1, y + 1, PICTURE)
+            c.tell(SOUND_HEAVY_TRAFFIC, x + 1, y + 1, 0)
+            s.sound_count = 200
+        }
+    }
+    if c.sprite_cycle & 3 == 0 { s.frame = turn_to(s.frame, c.direction(s.x, s.y, s.dest_x, s.dest_y)) }
+    s.x += COPTER_X[s.frame.to_u64()]
+    s.y += COPTER_Y[s.frame.to_u64()]
+    c.sprites[p] = s
+}
+
+const PLANE_X: [i32; 12] = [0, 0, 6, 8, 6, 0, -6, -8, -6, 8, 8, 8]
+const PLANE_Y: [i32; 12] = [0, -8, -6, 0, 6, 8, 6, 0, -6, 0, 0, 0]
+
+fn City.move_plane(mut c: City, p: u64) {
+    let s = c.sprites[p]
+    let z = s.frame
+    if c.sprite_cycle % 5 == 0 {
+        if z > 8 {
+            z -= 1
+            if z < 9 { z = 3 }
+        } else {
+            z = turn_to(z, c.direction(s.x, s.y, s.dest_x, s.dest_y))
+        }
+        s.frame = z
+    }
+    if c.abs_dist < 50 {
+        s.dest_x = c.random(W * 16 + 100) - 50
+        s.dest_y = c.random(H * 16 + 100) - 50
+    }
+    c.sprites[p] = s
+    if c.disasters && c.crash_into(p, HELICOPTER, AIRPLANE) { c.explode_sprite(p) }
+    s.frame = c.sprites[p].frame
+    s.x += PLANE_X[z.to_u64()]
+    s.y += PLANE_Y[z.to_u64()]
+    if s.is_outside() { s.frame = 0 }
+    c.sprites[p].frame = s.frame
+    c.sprites[p].x = s.x
+    c.sprites[p].y = s.y
+}
+
+/// Blows up every sprite of the kinds `from` to `to` that touches sprite p.
+fn City.crash_into(mut c: City, p: u64, from: i32, to: i32) -> bool {
+    let hit = false
+    let i = c.sprite_list
+    while i > 0 {
+        let q = (i - 1).to_u64()
+        let kind = c.sprites[q].kind
+        if q != p && kind >= from && kind <= to && collide(c.sprites[p], c.sprites[q]) {
+            c.explode_sprite(q)
+            hit = true
+        }
+        i = c.sprites[q].next
+    }
+    hit
+}
+
+const SHIP_LOOK_X: [i32; 9] = [0, 0, 1, 1, 1, 0, -1, -1, -1]
+const SHIP_LOOK_Y: [i32; 9] = [0, -1, -1, 0, 1, 1, 1, 0, -1]
+
+fn is_crossing(t: i32) -> bool { t == POWERBASE || t == POWERBASE + 1 || t == RAILBASE || t == RAILBASE + 1 }
+
+fn is_open_water(t: i32) -> bool { t == RIVER || t == CHANNEL || is_crossing(t) || t == BRWH || t == BRWV }
+
+fn City.move_ship(mut c: City, p: u64) {
+    let s = c.sprites[p]
+    let t = RIVER
+    if s.sound_count > 0 { s.sound_count -= 1 }
+    if s.sound_count == 0 {
+        if c.random16() & 3 == 1 {
+            let fog = c.scenario == 2 && c.random(10) < 5
+            c.tell(if fog { SOUND_FOG_HORN } else { SOUND_HONK_LOW }, s.x >> 4, s.y >> 4, 0)
+        }
+        s.sound_count = 200
+    }
+    if s.count > 0 { s.count -= 1 }
+    if s.count == 0 {
+        s.count = 9
+        if s.frame != s.new_dir {
+            s.frame = turn_to(s.frame, s.new_dir)
+            c.sprites[p] = s
+            return
+        }
+        let first = c.random16() & 7
+        let found = false
+        for i in first..first + 8 {
+            let z = (i & 7) + 1
+            if z == s.dir { continue }
+            let x = ((s.x + 47) >> 4) + SHIP_LOOK_X[z.to_u64()]
+            let y = (s.y >> 4) + SHIP_LOOK_Y[z.to_u64()]
+            if on_map(x, y) {
+                t = c.tile(x, y)
+                let straight = z == (if s.dir > 4 { s.dir - 4 } else { s.dir + 4 })
+                if t == CHANNEL || t == BRWH || t == BRWV || (straight && is_crossing(t)) {
+                    s.new_dir = z
+                    s.frame = turn_to(s.frame, z)
+                    s.dir = if z > 4 { z - 4 } else { z + 4 }
+                    found = true
+                    break
+                }
+            }
+        }
+        if !found {
+            s.dir = 10
+            s.new_dir = (c.random16() & 7) + 1
+        }
+    } else if s.frame == s.new_dir {
+        s.x += SHIP_LOOK_X[s.frame.to_u64()] * 2
+        s.y += SHIP_LOOK_Y[s.frame.to_u64()] * 2
+    }
+    if s.is_outside() {
+        s.frame = 0
+        c.sprites[p] = s
+        return
+    }
+    c.sprites[p] = s
+    if !is_open_water(t) {
+        c.explode_sprite(p)
+        c.destroy_tile(s.x + 48, s.y)
+    }
+}
+
+const MONSTER_X: [i32; 5] = [2, 2, -2, -2, 0]
+const MONSTER_Y: [i32; 5] = [-2, 2, 2, -2, 0]
+const TURN_1: [i32; 4] = [2, 5, 8, 11]
+const TURN_2: [i32; 4] = [11, 2, 5, 8]
+
+fn City.move_monster(mut c: City, p: u64) {
+    let s = c.sprites[p]
+    if s.sound_count > 0 { s.sound_count -= 1 }
+    let d = (s.frame - 1) / 3
+    let z = 0i32
+    if d < 4 {
+        z = (s.frame - 1) % 3
+        if z == 2 { s.step = 0 }
+        if z == 0 { s.step = 1 }
+        z += if s.step != 0 { 1 } else { -1 }
+        c.direction(s.x, s.y, s.dest_x, s.dest_y)
+        if c.abs_dist < 60 {
+            if s.flag != 0 {
+                s.frame = 0
+                c.sprites[p] = s
+                return
+            }
+            s.flag = 1
+            s.dest_x = s.orig_x
+            s.dest_y = s.orig_y
+        }
+        let to = (c.direction(s.x, s.y, s.dest_x, s.dest_y) - 1) / 2
+        if to != d && c.random(10) == 0 {
+            z = if c.random16() & 1 != 0 { d } else { (d + 1) & 3 }
+            d = 4
+            if s.sound_count == 0 {
+                c.tell(SOUND_MONSTER, s.x >> 4, s.y >> 4, 0)
+                s.sound_count = 50 + c.random(100)
+            }
+        }
+    } else {
+        d = 4
+        z = (s.frame - 13) & 3
+        if c.random16() & 3 == 0 {
+            z = if c.random16() & 1 != 0 { TURN_1[z.to_u64()] } else { TURN_2[z.to_u64()] }
+            d = (z - 1) / 3
+            z = (z - 1) % 3
+        }
+    }
+    s.frame = min(d * 3 + z + 1, 16)
+    s.x += MONSTER_X[d.to_u64()]
+    s.y += MONSTER_Y[d.to_u64()]
+    if s.count > 0 { s.count -= 1 }
+    let t = c.tile_at(s.hot_x(), s.hot_y())
+    if t == -1 || (t == RIVER && s.count != 0) { s.frame = 0 }
+    c.sprites[p] = s
+    c.crash_into(p, TRAIN, SHIP)
+    c.destroy_tile(s.x + 48, s.y + 16)
+}
+
+const TORNADO_X: [i32; 6] = [2, 3, 2, 0, -2, -3]
+const TORNADO_Y: [i32; 6] = [-2, 0, 2, 3, 2, 0]
+
+fn City.move_tornado(mut c: City, p: u64) {
+    let s = c.sprites[p]
+    if s.frame == 2 {
+        s.frame = if s.flag != 0 { 3 } else { 1 }
+    } else {
+        s.flag = if s.frame == 1 { 1 } else { 0 }
+        s.frame = 2
+    }
+    if s.count > 0 { s.count -= 1 }
+    c.sprites[p] = s
+    c.crash_into(p, TRAIN, SHIP)
+    let z = c.random(5).to_u64()
+    s.x += TORNADO_X[z]
+    s.y += TORNADO_Y[z]
+    if s.is_outside() { s.frame = 0 }
+    if s.count != 0 && c.random(500) == 0 { s.frame = 0 }
+    s.next = c.sprites[p].next
+    c.sprites[p] = s
+    c.destroy_tile(s.x + 48, s.y + 40)
+}
+
+fn City.move_explosion(mut c: City, p: u64) {
+    let s = c.sprites[p]
+    if c.sprite_cycle & 1 == 0 {
+        if s.frame == 1 {
+            c.tell(SOUND_EXPLOSION_HIGH, s.x >> 4, s.y >> 4, 0)
+            c.tell(MESSAGE_EXPLOSION_REPORTED, (s.x >> 4) + 3, s.y >> 4, 0)
+        }
+        s.frame += 1
+    }
+    if s.frame > 6 {
+        s.frame = 0
+        c.start_fire(s.x + 40, s.y + 16)
+        c.start_fire(s.x + 24, s.y)
+        c.start_fire(s.x + 56, s.y)
+        c.start_fire(s.x + 24, s.y + 32)
+        c.start_fire(s.x + 56, s.y + 32)
+    }
+    c.sprites[p] = s
+}
+
+fn City.explode_sprite(mut c: City, p: u64) {
+    let s = c.sprites[p]
+    c.sprites[p].frame = 0
+    let x = s.hot_x()
+    let y = s.hot_y()
+    c.explode_at(x, y)
+    let what = match s.kind {
+        AIRPLANE => MESSAGE_PLANE_CRASHED
+        SHIP => MESSAGE_SHIP_CRASHED
+        TRAIN => MESSAGE_TRAIN_CRASHED
+        _ => MESSAGE_HELICOPTER_CRASHED
+    }
+    c.tell(what, x >> 4, y >> 4, PICTURE)
+    c.tell(SOUND_EXPLOSION_HIGH, x >> 4, y >> 4, 0)
+}
+
+fn City.destroy_tile(mut c: City, px: i32, py: i32) {
+    let x = px >> 4
+    let y = py >> 4
+    if !on_map(x, y) { return }
+    let v = c.cell(x, y)
+    let t = v & LOMASK
+    if t < TREEBASE { return }
+    if v & BURNBIT == 0 {
+        if t >= ROADBASE && t <= LASTROAD { c.put(x, y, RIVER) }
+        return
+    }
+    if v & ZONEBIT != 0 {
+        c.fire_zone(x, y, t)
+        if t > RZB { c.explode_at(px, py) }
+    }
+    let wet = t == HPOWER || t == VPOWER || t == HRAIL || t == VRAIL || t == BRWH || t == BRWV
+    c.put(x, y, if wet { RIVER } else { TINYEXP | BULLBIT | ANIMBIT })
+}
+
+fn City.start_fire(mut c: City, px: i32, py: i32) {
+    let x = px >> 4
+    let y = py >> 4
+    if !on_map(x, y) { return }
+    let v = c.cell(x, y)
+    if v & ZONEBIT != 0 || (v & BURNBIT == 0 && v & LOMASK != DIRT) { return }
+    c.put(x, y, c.random_fire())
+}
+
+pub fn City.generate_train(mut c: City, x: i32, y: i32) {
+    if c.total_pop > 20 && c.get_sprite(TRAIN) == 0 && c.random(25) == 0 { c.make_sprite(TRAIN, x * 16 - 39, y * 16 + 6) }
+}
+
+pub fn City.generate_ship(mut c: City) {
+    if c.random16() & 3 == 0 {
+        for x in 4i32..W - 2 {
+            if c.cell(x, 0) == CHANNEL { return c.ship_here(x, 0) }
+        }
+    }
+    if c.random16() & 3 == 0 {
+        for y in 1i32..H - 2 {
+            if c.cell(0, y) == CHANNEL { return c.ship_here(0, y) }
+        }
+    }
+    if c.random16() & 3 == 0 {
+        for x in 4i32..W - 2 {
+            if c.cell(x, H - 1) == CHANNEL { return c.ship_here(x, H - 1) }
+        }
+    }
+    if c.random16() & 3 == 0 {
+        for y in 1i32..H - 2 {
+            if c.cell(W - 1, y) == CHANNEL { return c.ship_here(W - 1, y) }
+        }
+    }
+}
+
+fn City.ship_here(mut c: City, x: i32, y: i32) { c.make_sprite(SHIP, x * 16 - 47, y * 16) }
+
+pub fn City.boat_distance(c: City, x: i32, y: i32) -> i32 {
+    let best = 99999i32
+    let i = c.sprite_list
+    while i > 0 {
+        let s = c.sprites[(i - 1).to_u64()]
+        if s.kind == SHIP && s.frame != 0 {
+            best = min(best, abs(s.hot_x() - x * 16 - 8) + abs(s.hot_y() - y * 16 - 8))
+        }
+        i = s.next
+    }
+    best
+}
+
+pub fn City.make_monster(mut c: City) {
+    let old = c.get_sprite(MONSTER)
+    if old > 0 {
+        let p = (old - 1).to_u64()
+        c.sprites[p].sound_count = 1
+        c.sprites[p].count = 1000
+        c.sprites[p].dest_x = c.pollution_max_x * 16
+        c.sprites[p].dest_y = c.pollution_max_y * 16
+        return
+    }
+    for _ in 0..300 {
+        let x = c.random(W - 20) + 10
+        let y = c.random(H - 10) + 5
+        if c.cell(x, y) == RIVER || c.cell(x, y) == RIVER + BULLBIT { return c.monster_at(x, y) }
+    }
+    c.monster_at(60, 50)
+}
+
+fn City.monster_at(mut c: City, x: i32, y: i32) {
+    c.make_sprite(MONSTER, x * 16 + 48, y * 16)
+    c.tell(MESSAGE_MONSTER_SIGHTED, x + 5, y, PICTURE | IMPORTANT)
+}
+
+pub fn City.generate_copter(mut c: City, x: i32, y: i32) {
+    if c.get_sprite(HELICOPTER) == 0 { c.make_sprite(HELICOPTER, x * 16, y * 16 + 30) }
+}
+
+pub fn City.generate_plane(mut c: City, x: i32, y: i32) {
+    if c.get_sprite(AIRPLANE) == 0 { c.make_sprite(AIRPLANE, x * 16 + 48, y * 16 + 12) }
+}
+
+pub fn City.make_tornado(mut c: City) {
+    let old = c.get_sprite(TORNADO)
+    if old > 0 {
+        c.sprites[(old - 1).to_u64()].count = 200
+        return
+    }
+    let x = c.random(W * 16 - 800) + 400
+    let y = c.random(H * 16 - 200) + 100
+    c.make_sprite(TORNADO, x, y)
+    c.tell(MESSAGE_TORNADO_SIGHTED, (x >> 4) + 3, (y >> 4) + 2, PICTURE | IMPORTANT)
+}
+
+pub fn City.explosion(mut c: City, x: i32, y: i32) {
+    if on_map(x, y) { c.explode_at(x * 16 + 8, y * 16 + 8) }
+}
+
+pub fn City.explode_at(mut c: City, x: i32, y: i32) { c.new_sprite(EXPLOSION, x - 40, y - 16) }

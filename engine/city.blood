@@ -1,0 +1,263 @@
+namespace bloodcity
+
+// A whole city in one flat struct without pointers: copying its bytes copies the city.
+// Maps are stored column by column, as in the original: cell (x, y) is at x * height + y.
+
+pub const W: i32 = 120
+pub const H: i32 = 100
+
+pub const MAX_ROAD_EFFECT: i32 = 32
+pub const MAX_STATION_EFFECT: i32 = 1000
+
+/// Sprites in the pool; the original has no limit. When it is full, no further explosion starts.
+pub const SPRITES: i32 = 200
+pub const EVENTS: u32 = 32
+
+@repr(C)
+@derive(Copy)
+pub struct Sprite {
+    pub next: i32 // place in the pool plus 1; 0 is none
+    pub kind: i32
+    pub frame: i32
+    pub x: i32
+    pub y: i32
+    pub orig_x: i32
+    pub orig_y: i32
+    pub dest_x: i32
+    pub dest_y: i32
+    pub count: i32
+    pub sound_count: i32
+    pub dir: i32
+    pub new_dir: i32
+    pub step: i32
+    pub flag: i32
+}
+
+@repr(C)
+pub struct City {
+    pub map: [u16; 12000]
+    pub power: [u8; 12000]
+    pub pop_density: [u8; 3000]
+    pub traffic: [u8; 3000]
+    pub pollution: [u8; 3000]
+    pub land_value: [u8; 3000]
+    pub crime: [u8; 3000]
+    pub temp1: [u8; 3000]
+    pub temp2: [u8; 3000]
+    pub terrain: [u8; 750]
+    pub temp3: [u8; 750]
+    pub growth: [i16; 195]
+    pub fire_station: [i16; 195]
+    pub fire_effect_map: [i16; 195]
+    pub police_station: [i16; 195]
+    pub police_effect_map: [i16; 195]
+    pub com_rate: [i16; 195]
+    pub res_hist: [i16; 240]
+    pub com_hist: [i16; 240]
+    pub ind_hist: [i16; 240]
+    pub money_hist: [i16; 240]
+    pub pollution_hist: [i16; 240]
+    pub crime_hist: [i16; 240]
+    pub misc_hist: [i16; 120]
+    pub power_stack: [u16; 3000]
+    pub drive_stack: [u16; 32]
+    pub sprites: [Sprite; 200]
+    pub sprite_of: [i32; 8]
+    pub votes: [i32; 11]
+    pub problems: [i32; 4]
+    pub events: [u32; 32]
+
+    pub funds: i32
+    pub city_time: i32
+    pub city_month: i32
+    pub city_year: i32
+    pub city_pop: i32
+    pub city_pop_delta: i32
+    pub city_class: i32
+    pub city_score: i32
+    pub city_score_delta: i32
+    pub city_yes: i32
+    pub assessed_value: i32
+    pub city_tax: i32
+    pub level: i32
+    pub res_valve: i32
+    pub com_valve: i32
+    pub ind_valve: i32
+    pub road_percent: f32
+    pub police_percent: f32
+    pub fire_percent: f32
+    pub road_fund: i32
+    pub police_fund: i32
+    pub fire_fund: i32
+    pub road_value: i32
+    pub police_value: i32
+    pub fire_value: i32
+    pub road_spend: i32
+    pub police_spend: i32
+    pub fire_spend: i32
+    pub tax_fund: i32
+    pub cash_flow: i32
+    pub auto_budget: bool
+    pub auto_bulldoze: bool
+    pub disasters: bool
+    pub res_cap: bool
+    pub com_cap: bool
+    pub ind_cap: bool
+    pub do_initial_eval: bool
+    pub mine: bool // free for the page: the city that the visitor governs
+    pub speed: i32
+    pub scenario: i32
+    pub score_type: i32
+    pub score_wait: i32
+    pub disaster_event: i32
+    pub disaster_wait: i32
+    pub event_count: u32
+
+    pub road_total: i32
+    pub rail_total: i32
+    pub fire_pop: i32
+    pub res_pop: i32
+    pub com_pop: i32
+    pub ind_pop: i32
+    pub total_pop: i32
+    pub total_pop_last: i32
+    pub res_zone_pop: i32
+    pub com_zone_pop: i32
+    pub ind_zone_pop: i32
+    pub total_zone_pop: i32
+    pub hospital_pop: i32
+    pub church_pop: i32
+    pub faith: i32
+    pub stadium_pop: i32
+    pub police_station_pop: i32
+    pub fire_station_pop: i32
+    pub coal_pop: i32
+    pub nuclear_pop: i32
+    pub seaport_pop: i32
+    pub airport_pop: i32
+    pub need_hospital: i32
+    pub need_church: i32
+    pub crime_average: i32
+    pub pollution_average: i32
+    pub land_value_average: i32
+    pub traffic_average: i32
+    pub road_effect: i32
+    pub police_effect: i32
+    pub fire_effect: i32
+    pub tax_average: i32
+    pub crime_ramp: i32
+    pub pollution_ramp: i32
+    pub external_market: f32
+    pub flood_count: i32
+    pub powered_zones: i32
+    pub unpowered_zones: i32
+    pub city_pop_last: i32
+    pub category_last: i32
+    pub init_load: i32
+    pub sim_cycle: i32
+    pub phase: i32
+    pub speed_cycle: i32
+    pub starting_year: i32
+    pub center_x: i32
+    pub center_y: i32
+    pub pollution_max_x: i32
+    pub pollution_max_y: i32
+    pub crime_max_x: i32
+    pub crime_max_y: i32
+    pub power_top: i32
+    pub drive_top: i32
+    pub sprite_list: i32
+    pub sprite_free: i32
+    pub sprite_used: i32
+    pub sprite_cycle: i32
+    pub abs_dist: i32
+    pub clock_seed: u32
+    pub next_random: u32
+}
+
+// North, east, south, west.
+pub const DX: [i32; 4] = [0, 1, 0, -1]
+pub const DY: [i32; 4] = [-1, 0, 1, 0]
+
+pub fn on_map(x: i32, y: i32) -> bool { x >= 0 && x < W && y >= 0 && y < H }
+
+@inline
+pub fn City.cell(c: City, x: i32, y: i32) -> i32 { c.map[(x * H + y).to_u32().to_u64()].to_i32() }
+
+/// The tile without its flags.
+@inline
+pub fn City.tile(c: City, x: i32, y: i32) -> i32 { c.cell(x, y) & LOMASK }
+
+@inline
+pub fn City.put(mut c: City, x: i32, y: i32, v: i32) { c.map[(x * H + y).to_u32().to_u64()] = v.to_u16() }
+
+/// The place of world cell (x, y) in a map with blocks of 2 by 2 cells.
+@inline
+pub fn at2(x: i32, y: i32) -> u64 { ((x >> 1) * 50 + (y >> 1)).to_u32().to_u64() }
+
+/// The same for blocks of 8 by 8 cells.
+@inline
+pub fn at8(x: i32, y: i32) -> u64 { ((x >> 3) * 13 + (y >> 3)).to_u32().to_u64() }
+
+pub fn min(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+
+pub fn max(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+
+pub fn clamp(v: i32, lo: i32, hi: i32) -> i32 { if v < lo { lo } else if v > hi { hi } else { v } }
+
+pub fn abs(v: i32) -> i32 { if v < 0 { -v } else { v } }
+
+/// What a conversion to a 16-bit number keeps in the original.
+pub fn short(v: i32) -> i32 { v.to_i16().to_i32() }
+
+// Chance
+
+@overflow(wrap)
+pub fn City.random16(mut c: City) -> i32 {
+    c.next_random = c.next_random * 1103515245 + 12345
+    ((c.next_random >> 8) & 0xffff).to_i32()
+}
+
+pub fn City.random16_signed(mut c: City) -> i32 {
+    let i = c.random16()
+    if i > 0x7fff { 0x7fff - i } else { i }
+}
+
+/// 0 to `range`, both included.
+pub fn City.random(mut c: City, range: i32) -> i32 {
+    let n = range + 1
+    let limit = 0xffff / n * n
+    let r = c.random16()
+    while r >= limit {
+        r = c.random16()
+    }
+    r % n
+}
+
+pub fn City.random_fire(mut c: City) -> i32 { (FIREBASE + (c.random16() & 7)) | ANIMBIT }
+
+pub fn City.random_rubble(mut c: City) -> i32 { (RUBBLE + (c.random16() & 3)) | BULLBIT }
+
+// News for the player: a ring of the last 32. A message has its number, a sound has 128 and its number.
+
+pub fn City.tell(mut c: City, what: i32, x: i32, y: i32, flags: i32) {
+    let e = what | (flags << 8) | (((x + 1) & 0xff) << 16)
+    c.events[c.event_count % EVENTS] = e.to_u32() | (((y + 1) & 0xff).to_u32() << 24)
+    c.event_count = c.event_count.wrapping_add(1)
+}
+
+pub const PICTURE: i32 = 1
+pub const IMPORTANT: i32 = 2
+
+pub fn City.message(mut c: City, what: i32) { c.tell(what, -1, -1, 0) }
+
+pub const SOUND_EXPLOSION_HIGH: i32 = 128
+pub const SOUND_EXPLOSION_LOW: i32 = 129
+pub const SOUND_HONK_LOW: i32 = 130
+pub const SOUND_FOG_HORN: i32 = 131
+pub const SOUND_MONSTER: i32 = 132
+pub const SOUND_HEAVY_TRAFFIC: i32 = 133
+/// The ground shakes; x and y hold the strength.
+pub const SHAKE: i32 = 140
+pub const BUDGET_TIME: i32 = 141
+pub const LOST: i32 = 142

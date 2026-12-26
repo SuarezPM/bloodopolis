@@ -1,0 +1,46 @@
+namespace bloodcity
+
+/// The next picture of an animated tile, as a rule instead of the original's table of 1,024 numbers.
+pub fn next_tile(t: i32) -> i32 {
+    if t < FIREBASE { return t }
+    if t <= LASTFIRE { return cycle(t, FIREBASE, 8) }
+    if t < LTRFBASE { return t }
+    if t < 144 { return if t < 96 { t + 48 } else { t - 16 } }
+    if t < 208 { return if t < 160 { t + 48 } else { t - 16 } }
+    if t < 832 {
+        return match t {
+            621 => 852
+            641 => 884
+            644 => 888
+            649 => 892
+            650 => 896
+            676 => 900
+            677 => 904
+            686 => 908
+            689 => 912
+            747 => 916
+            748 => 920
+            751 => 924
+            752 => 928
+            820 => 952
+            _ => t
+        }
+    }
+    if t < 840 { return cycle(t, 832, 8) }
+    if t < 844 { return cycle(t, 840, 4) }
+    if t < 852 { return cycle(t, 844, 8) }
+    if t < 860 { return cycle(t, 852, 8) }
+    if t < 868 { return if t < 867 { t + 1 } else { 867 } }
+    if t < 884 { return t }
+    if t < 932 { return cycle(t, t & ~3, 4) }
+    if t < 948 { return if t < 940 { cycle(t, 932, 8) } else { cycle(t, 940, 8) } }
+    if t < 952 || t > 955 { t } else { cycle(t, 952, 4) }
+}
+
+fn cycle(t: i32, first: i32, count: i32) -> i32 { if t + 1 == first + count { first } else { t + 1 } }
+
+pub fn City.animate(mut c: City) {
+    for v in mut c.map {
+        if v & 0x0800 != 0 { v = (v & 0xfc00) | next_tile((v & 0x3ff).to_i32()).to_u16() }
+    }
+}

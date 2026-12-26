@@ -1,0 +1,203 @@
+namespace bloodcity
+
+fn City.smooth_stations(mut c: City, fire: bool) {
+    let old = if fire { c.fire_station } else { c.police_station }
+    for x in 0i32..15 {
+        for y in 0i32..13 {
+            let i = (x * 13 + y).to_u64()
+            let edge = 0i32
+            if x > 0 { edge += old[i - 13].to_i32() }
+            if x < 14 { edge += old[i + 13].to_i32() }
+            if y > 0 { edge += old[i - 1].to_i32() }
+            if y < 12 { edge += old[i + 1].to_i32() }
+            let v = ((old[i].to_i32() + edge / 4) / 2).to_i16()
+            if fire { c.fire_station[i] = v } else { c.police_station[i] = v }
+        }
+    }
+}
+
+pub fn City.fire_analysis(mut c: City) {
+    for _ in 0..3 { c.smooth_stations(true) }
+    c.fire_effect_map = c.fire_station
+}
+
+/// Each block of 2 by 2 cells becomes a quarter of the sum of itself and its four neighbours.
+fn smooth(from: [u8], mut to: [u8]) {
+    for x in 0i32..60 {
+        for y in 0i32..50 {
+            let i = (x * 50 + y).to_u64()
+            let z = from[i].to_i32()
+            if x > 0 { z += from[i - 50].to_i32() }
+            if x < 59 { z += from[i + 50].to_i32() }
+            if y > 0 { z += from[i - 1].to_i32() }
+            if y < 49 { z += from[i + 1].to_i32() }
+            to[i] = min(z >> 2, 255).to_u8()
+        }
+    }
+}
+
+pub fn City.population_scan(mut c: City) {
+    for t in mut c.temp1 { t = 0 }
+    let sum_x = 0i32
+    let sum_y = 0i32
+    let zones = 0i32
+    for x in 0i32..W {
+        for y in 0i32..H {
+            let v = c.cell(x, y)
+            if v & ZONEBIT != 0 {
+                c.temp1[at2(x, y)] = min(c.density_at(x, y, v & LOMASK) * 8, 254).to_u8()
+                sum_x += x
+                sum_y += y
+                zones += 1
+            }
+        }
+    }
+    smooth(c.temp1, mut c.temp2)
+    smooth(c.temp2, mut c.temp1)
+    smooth(c.temp1, mut c.temp2)
+    for i in 0..3000u64 { c.pop_density[i] = (c.temp2[i].to_i32() * 2).to_u8() }
+    for x in 0i32..15 {
+        for y in 0i32..13 {
+            c.com_rate[(x * 13 + y).to_u64()] = (64 - c.center_distance(x * 8, y * 8) / 2 * 4).to_i16()
+        }
+    }
+    if zones > 0 {
+        c.center_x = sum_x / zones
+        c.center_y = sum_y / zones
+    } else {
+        c.center_x = W / 2
+        c.center_y = H / 2
+    }
+}
+
+fn City.density_at(c: City, x: i32, y: i32, tile: i32) -> i32 {
+    if tile == FREEZ { return c.free_pop(x, y) }
+    if tile < COMBASE { return res_zone_pop(tile) }
+    if tile < INDBASE { return com_zone_pop(tile) * 8 }
+    if tile < PORTBASE { return ind_zone_pop(tile) * 8 }
+    0
+}
+
+fn pollution_of(tile: i32) -> i32 {
+    if tile < POWERBASE {
+        if tile >= HTRFBASE { return 75 }
+        if tile >= LTRFBASE { return 50 }
+        if tile < ROADBASE {
+            if tile > FIREBASE { return 90 }
+            if tile >= RADTILE { return 255 }
+        }
+        return 0
+    }
+    if tile <= LASTIND { return 0 }
+    if tile < PORTBASE { return 50 }
+    if tile <= LASTPOWERPLANT { return 100 }
+    0
+}
+
+fn City.center_distance(c: City, x: i32, y: i32) -> i32 { min(abs(x - c.center_x) + abs(y - c.center_y), 64) }
+
+pub fn City.pollution_scan(mut c: City) {
+    for t in mut c.temp3 { t = 0 }
+    let value_total = 0i32
+    let value_count = 0i32
+    for x in 0i32..60 {
+        for y in 0i32..50 {
+            let i = (x * 50 + y).to_u64()
+            let coarse = ((x >> 1) * 25 + (y >> 1)).to_u64()
+            let level = 0i32
+            let built = false
+            for mx in x * 2..x * 2 + 2 {
+                for my in y * 2..y * 2 + 2 {
+                    let tile = c.tile(mx, my)
+                    if tile != 0 {
+                        if tile < RUBBLE {
+                            c.temp3[coarse] = (c.temp3[coarse].to_i32() + 15).to_u8()
+                        } else {
+                            level += pollution_of(tile)
+                            if tile >= ROADBASE { built = true }
+                        }
+                    }
+                }
+            }
+            c.temp1[i] = min(level, 255).to_u8()
+            if built {
+                let v = (34 - c.center_distance(x * 2, y * 2) / 2) * 4
+                v += c.terrain[coarse].to_i32() - c.pollution[i].to_i32()
+                if c.crime[i] > 190 { v -= 20 }
+                v = clamp(v, 1, 250)
+                c.land_value[i] = v.to_u8()
+                value_total += v
+                value_count += 1
+            } else {
+                c.land_value[i] = 0
+            }
+        }
+    }
+    c.land_value_average = if value_count > 0 { value_total / value_count } else { 0 }
+    smooth(c.temp1, mut c.temp2)
+    smooth(c.temp2, mut c.temp1)
+    let most = 0i32
+    let count = 0i32
+    let total = 0i32
+    for x in 0i32..60 {
+        for y in 0i32..50 {
+            let i = (x * 50 + y).to_u64()
+            let z = c.temp1[i].to_i32()
+            c.pollution[i] = z.to_u8()
+            if z != 0 {
+                count += 1
+                total += z
+                if z > most || (z == most && c.random16() & 3 == 0) {
+                    most = z
+                    c.pollution_max_x = x * 2
+                    c.pollution_max_y = y * 2
+                }
+            }
+        }
+    }
+    c.pollution_average = if count > 0 { total / count } else { 0 }
+    c.smooth_terrain()
+}
+
+fn City.smooth_terrain(mut c: City) {
+    for x in 0i32..30 {
+        for y in 0i32..25 {
+            let i = (x * 25 + y).to_u64()
+            let z = 0i32
+            if x > 0 { z += c.temp3[i - 25].to_i32() }
+            if x < 29 { z += c.temp3[i + 25].to_i32() }
+            if y > 0 { z += c.temp3[i - 1].to_i32() }
+            if y < 24 { z += c.temp3[i + 1].to_i32() }
+            c.terrain[i] = (z / 4 + c.temp3[i].to_i32()).to_u8() / 2
+        }
+    }
+}
+
+pub fn City.crime_scan(mut c: City) {
+    for _ in 0..3 { c.smooth_stations(false) }
+    let total = 0i32
+    let count = 0i32
+    let most = 0i32
+    for x in 0i32..60 {
+        for y in 0i32..50 {
+            let i = (x * 50 + y).to_u64()
+            let z = c.land_value[i].to_i32()
+            if z > 0 {
+                count += 1
+                z = min(128 - z + c.pop_density[i].to_i32(), 300)
+                z = clamp(z - c.police_station[at8(x * 2, y * 2)].to_i32(), 0, 250)
+                c.crime[i] = z.to_u8()
+                total += z
+                if z > most || (z == most && c.random16() & 3 == 0) {
+                    most = z
+                    c.crime_max_x = x * 2
+                    c.crime_max_y = y * 2
+                }
+            } else {
+                c.crime[i] = 0
+            }
+        }
+    }
+    c.crime_average = if count > 0 { total / count } else { 0 }
+    c.police_effect_map = c.police_station
+}

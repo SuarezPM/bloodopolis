@@ -1,0 +1,22 @@
+namespace bloodcity
+
+// What the page calls. The page owns the memory: a city is `city_size` zeroed bytes, aligned to 4.
+// Where each field lies is computed by build/layout.py, so reading a city needs no call.
+
+@export("city_start")
+pub fn city_start(mut c: City, seed: u32) { c.start(seed) }
+
+@export("city_load")
+pub fn city_load(mut c: City, file: [u8]) { c.load(file) }
+
+@export("city_save")
+pub fn city_save(mut c: City, mut file: [u8]) { c.save(mut file) }
+
+/// `steps` ticks; the moving tiles take one step for each of them.
+@export("city_run")
+pub fn city_run(mut c: City, steps: i32) {
+    for _ in 0i32..steps {
+        c.tick()
+        c.animate()
+    }
+}

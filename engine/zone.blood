@@ -1,0 +1,319 @@
+namespace bloodcity
+
+pub fn City.do_zone(mut c: City, x: i32, y: i32) {
+    let powered = c.set_zone_power(x, y)
+    if powered { c.powered_zones += 1 } else { c.unpowered_zones += 1 }
+    let tile = c.tile(x, y)
+    if tile > PORTBASE && tile < CHURCH1BASE {
+        c.do_special_zone(x, y, powered)
+    } else if tile < HOSPITAL {
+        c.do_residential(x, y, powered)
+    } else if tile < COMBASE || tile >= CHURCH1BASE {
+        c.do_hospital_church(x, y)
+    } else if tile < INDBASE {
+        c.do_commercial(x, y, powered)
+    } else {
+        c.do_industrial(x, y, powered)
+    }
+}
+
+fn is_church(tile: i32) -> bool {
+    tile == CHURCH0 || (tile >= CHURCH1 && tile <= CHURCH7LAST && (tile - CHURCH1) % 9 == 0)
+}
+
+fn City.do_hospital_church(mut c: City, x: i32, y: i32) {
+    let tile = c.tile(x, y)
+    let need = 0i32
+    if tile == HOSPITAL {
+        c.hospital_pop += 1
+        need = c.need_hospital
+    } else if is_church(tile) {
+        c.church_pop += 1
+        need = c.need_church
+    } else {
+        return
+    }
+    if c.city_time & 15 == 0 { c.repair_zone(x, y, tile, 3) }
+    if need == -1 && c.random(20) == 0 { c.zone_plop(x, y, RESBASE) }
+}
+
+const SMOKES: [bool; 8] = [true, false, true, true, false, false, true, true]
+const SMOKE_X: [i32; 8] = [-1, 0, 1, 0, 0, 0, 0, 1]
+const SMOKE_Y: [i32; 8] = [-1, 0, -1, -1, 0, 0, -1, -1]
+const SMOKE_ON: [i32; 8] = [0, 0, 36, 44, 0, 0, 52, 60]
+const SMOKE_FROM: [i32; 8] = [IND1, 0, IND2, IND4, 0, 0, IND6, IND8]
+const SMOKE_OFF: [i32; 8] = [IND1, 0, IND3, IND5, 0, 0, IND7, IND9]
+
+fn City.set_smoke(mut c: City, x: i32, y: i32, powered: bool) {
+    let tile = c.tile(x, y)
+    if tile < IZB { return }
+    let z = (((tile - IZB) >> 3) & 7).to_u64()
+    let xx = x + SMOKE_X[z]
+    let yy = y + SMOKE_Y[z]
+    if !SMOKES[z] || !on_map(xx, yy) { return }
+    let old = c.tile(xx, yy)
+    if powered {
+        if old == SMOKE_FROM[z] { c.put(xx, yy, ANIMBIT | BNCNBIT | (SMOKEBASE + SMOKE_ON[z])) }
+    } else if old > SMOKE_FROM[z] {
+        c.put(xx, yy, BNCNBIT | SMOKE_OFF[z])
+    }
+}
+
+fn City.make_hospital(mut c: City, x: i32, y: i32) {
+    if c.need_hospital > 0 {
+        c.zone_plop(x, y, HOSPITAL - 4)
+        c.need_hospital = 0
+    } else if c.need_church > 0 {
+        let kind = c.random(7)
+        let tile = if kind == 0 { CHURCH0 } else { CHURCH1 + (kind - 1) * 9 }
+        c.zone_plop(x, y, tile - 4)
+        c.need_church = 0
+    }
+}
+
+/// 0 to 3, from slum to high class.
+fn City.land_class(c: City, x: i32, y: i32) -> i32 {
+    let v = c.land_value[at2(x, y)].to_i32() - c.pollution[at2(x, y)].to_i32()
+    if v < 30 { 0 } else if v < 80 { 1 } else if v < 150 { 2 } else { 3 }
+}
+
+pub fn City.grow(mut c: City, x: i32, y: i32, by: i32) {
+    c.growth[at8(x, y)] = clamp(c.growth[at8(x, y)].to_i32() + by, -200, 200).to_i16()
+}
+
+/// Puts a zone of 3 by 3 tiles that begin at `base`, unless something burns, floods or radiates there.
+fn City.zone_plop(mut c: City, x: i32, y: i32, base: i32) {
+    for yy in y - 1..y + 2 {
+        for xx in x - 1..x + 2 {
+            if on_map(xx, yy) {
+                let t = c.tile(xx, yy)
+                if t >= FLOOD && t < ROADBASE { return }
+            }
+        }
+    }
+    let tile = base
+    for yy in y - 1..y + 2 {
+        for xx in x - 1..x + 2 {
+            if on_map(xx, yy) { c.put(xx, yy, tile + BNCNBIT) }
+            tile += 1
+        }
+    }
+    c.set_zone_power(x, y)
+    c.put(x, y, c.cell(x, y) | ZONEBIT | BULLBIT)
+}
+
+/// The houses on an empty residential zone.
+pub fn City.free_pop(c: City, x: i32, y: i32) -> i32 {
+    let count = 0i32
+    for xx in x - 1..x + 2 {
+        for yy in y - 1..y + 2 {
+            if on_map(xx, yy) {
+                let t = c.tile(xx, yy)
+                if t >= LHTHR && t <= HHTHR { count += 1 }
+            }
+        }
+    }
+    count
+}
+
+pub fn City.set_zone_power(mut c: City, x: i32, y: i32) -> bool {
+    let v = c.cell(x, y)
+    let tile = v & LOMASK
+    let powered = tile == NUCLEAR || tile == POWERPLANT || c.power[(x * H + y).to_u64()] != 0
+    c.put(x, y, if powered { v | PWRBIT } else { v & 0x7fff })
+    powered
+}
+
+const LOT_X: [i32; 9] = [0, -1, 0, 1, -1, 1, -1, 0, 1]
+const LOT_Y: [i32; 9] = [0, -1, -1, -1, 0, 0, 1, 1, 1]
+
+fn City.build_house(mut c: City, x: i32, y: i32, value: i32) {
+    let best = 0u64
+    let high = 0i32
+    for z in 1..9u64 {
+        let xx = x + LOT_X[z]
+        let yy = y + LOT_Y[z]
+        if on_map(xx, yy) {
+            let score = c.eval_lot(xx, yy)
+            if score > high {
+                high = score
+                best = z
+            }
+            if score == high && c.random16() & 7 == 0 { best = z }
+        }
+    }
+    if best > 0 { c.put(x + LOT_X[best], y + LOT_Y[best], HOUSE + BLBNCNBIT + c.random(2) + value * 3) }
+}
+
+/// Never 0.
+fn City.eval_lot(c: City, x: i32, y: i32) -> i32 {
+    let t = c.tile(x, y)
+    if t != 0 && (t < RESBASE || t > RESBASE + 8) { return -1 }
+    let score = 1i32
+    if y > 0 && c.is_way(x, y - 1) { score += 1 }
+    if x < W - 1 && c.is_way(x + 1, y) { score += 1 }
+    if y < H - 1 && c.is_way(x, y + 1) { score += 1 }
+    if x > 0 && c.is_way(x - 1, y) { score += 1 }
+    score
+}
+
+fn City.is_way(c: City, x: i32, y: i32) -> bool { c.cell(x, y) != DIRT && c.tile(x, y) <= LASTROAD }
+
+fn City.do_residential(mut c: City, x: i32, y: i32, powered: bool) {
+    c.res_zone_pop += 1
+    let tile = c.tile(x, y)
+    let pop = if tile == FREEZ { c.free_pop(x, y) } else { res_zone_pop(tile) }
+    c.res_pop += pop
+    let traffic = if pop > c.random(35) { c.make_traffic(x, y, TO_COM) } else { 1 }
+    if traffic == -1 {
+        c.res_out(x, y, pop, c.land_class(x, y))
+        return
+    }
+    if tile == FREEZ || c.random16() & 7 == 0 {
+        let score = if powered { c.res_valve + c.eval_res(x, y) } else { -500 }
+        if score > -350 && score - 26380 > c.random16_signed() {
+            if pop == 0 && c.random16() & 3 == 0 {
+                c.make_hospital(x, y)
+            } else {
+                c.res_in(x, y, pop, c.land_class(x, y))
+            }
+            return
+        }
+        if score < 350 && score + 26380 < c.random16_signed() { c.res_out(x, y, pop, c.land_class(x, y)) }
+    }
+}
+
+fn City.res_in(mut c: City, x: i32, y: i32, pop: i32, value: i32) {
+    if c.pollution[at2(x, y)] > 128 { return }
+    if c.tile(x, y) == FREEZ {
+        if pop < 8 {
+            c.build_house(x, y, value)
+            c.grow(x, y, 4)
+        } else if c.pop_density[at2(x, y)] > 64 {
+            c.res_plop(x, y, 0, value)
+            c.grow(x, y, 32)
+        }
+    } else if pop < 40 {
+        c.res_plop(x, y, pop / 8 - 1, value)
+        c.grow(x, y, 32)
+    }
+}
+
+const BORDER: [i32; 9] = [0, 3, 6, 1, 4, 7, 2, 5, 8]
+
+fn City.res_out(mut c: City, x: i32, y: i32, pop: i32, value: i32) {
+    if pop == 0 { return }
+    if pop > 16 {
+        c.res_plop(x, y, (pop - 24) / 8, value)
+        c.grow(x, y, -32)
+        return
+    }
+    if pop == 16 {
+        c.grow(x, y, -32)
+        c.put(x, y, FREEZ | BLBNCNBIT | ZONEBIT)
+        for xx in x - 1..x + 2 {
+            for yy in y - 1..y + 2 {
+                if on_map(xx, yy) && c.tile(xx, yy) != FREEZ {
+                    c.put(xx, yy, LHTHR + value + c.random(2) + BLBNCNBIT)
+                }
+            }
+        }
+        return
+    }
+    c.grow(x, y, -4)
+    let z = 0u64
+    for xx in x - 1..x + 2 {
+        for yy in y - 1..y + 2 {
+            if on_map(xx, yy) {
+                let t = c.tile(xx, yy)
+                if t >= LHTHR && t <= HHTHR {
+                    c.put(xx, yy, BORDER[z] + BLBNCNBIT + FREEZ - 4)
+                    return
+                }
+            }
+            z += 1
+        }
+    }
+}
+
+pub fn res_zone_pop(tile: i32) -> i32 { (tile - RZB) / 9 % 4 * 8 + 16 }
+
+fn City.res_plop(mut c: City, x: i32, y: i32, den: i32, value: i32) {
+    c.zone_plop(x, y, (value * 4 + den) * 9 + RZB - 4)
+}
+
+fn City.eval_res(c: City, x: i32, y: i32) -> i32 {
+    let v = c.land_value[at2(x, y)].to_i32() - c.pollution[at2(x, y)].to_i32()
+    if v < 0 { -3000 } else { min(v * 32, 6000) - 3000 }
+}
+
+fn City.do_commercial(mut c: City, x: i32, y: i32, powered: bool) {
+    c.com_zone_pop += 1
+    let pop = com_zone_pop(c.tile(x, y))
+    c.com_pop += pop
+    let traffic = if pop > c.random(5) { c.make_traffic(x, y, TO_IND) } else { 1 }
+    if traffic == -1 {
+        c.com_out(x, y, pop, c.land_class(x, y))
+        return
+    }
+    if c.random16() & 7 == 0 {
+        let score = if powered { c.com_valve + c.com_rate[at8(x, y)].to_i32() } else { -500 }
+        if traffic != 0 && score > -350 && score - 26380 > c.random16_signed() {
+            if pop <= (c.land_value[at2(x, y)] >> 5).to_i32() && pop < 5 {
+                c.com_plop(x, y, pop, c.land_class(x, y))
+                c.grow(x, y, 32)
+            }
+            return
+        }
+        if score < 350 && score + 26380 < c.random16_signed() { c.com_out(x, y, pop, c.land_class(x, y)) }
+    }
+}
+
+fn City.com_out(mut c: City, x: i32, y: i32, pop: i32, value: i32) {
+    if pop < 1 { return }
+    if pop > 1 { c.com_plop(x, y, pop - 2, value) } else { c.zone_plop(x, y, COMBASE) }
+    c.grow(x, y, -32)
+}
+
+pub fn com_zone_pop(tile: i32) -> i32 { if tile == COMCLR { 0 } else { (tile - CZB) / 9 % 5 + 1 } }
+
+fn City.com_plop(mut c: City, x: i32, y: i32, den: i32, value: i32) {
+    c.zone_plop(x, y, (value * 5 + den) * 9 + CZB - 4)
+}
+
+fn City.do_industrial(mut c: City, x: i32, y: i32, powered: bool) {
+    c.ind_zone_pop += 1
+    c.set_smoke(x, y, powered)
+    let pop = ind_zone_pop(c.tile(x, y))
+    c.ind_pop += pop
+    let traffic = if pop > c.random(5) { c.make_traffic(x, y, TO_RES) } else { 1 }
+    if traffic == -1 {
+        c.ind_out(x, y, pop)
+        return
+    }
+    if c.random16() & 7 == 0 {
+        let score = if powered { c.ind_valve } else { -500 }
+        if score > -350 && score - 26380 > c.random16_signed() {
+            let value = c.random16() & 1
+            if pop < 4 {
+                c.ind_plop(x, y, pop, value)
+                c.grow(x, y, 32)
+            }
+            return
+        }
+        if score < 350 && score + 26380 < c.random16_signed() { c.ind_out(x, y, pop) }
+    }
+}
+
+fn City.ind_out(mut c: City, x: i32, y: i32, pop: i32) {
+    let value = c.random16() & 1
+    if pop < 1 { return }
+    if pop > 1 { c.ind_plop(x, y, pop - 2, value) } else { c.zone_plop(x, y, INDBASE) }
+    c.grow(x, y, -32)
+}
+
+pub fn ind_zone_pop(tile: i32) -> i32 { if tile == INDCLR { 0 } else { (tile - IZB) / 9 % 4 + 1 } }
+
+fn City.ind_plop(mut c: City, x: i32, y: i32, den: i32, value: i32) {
+    c.zone_plop(x, y, (value * 4 + den) * 9 + IND1)
+}

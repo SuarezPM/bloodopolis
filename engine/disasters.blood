@@ -1,0 +1,147 @@
+namespace bloodcity
+
+const CHANCE: [i32; 3] = [480, 240, 60]
+
+pub fn City.do_disasters(mut c: City) {
+    if c.flood_count != 0 { c.flood_count -= 1 }
+    if c.disaster_event != 0 { c.scenario_disaster() }
+    if !c.disasters || c.random(CHANCE[c.level.to_u64()]) != 0 { return }
+    match c.random(8) {
+        0 | 1 => c.set_fire()
+        2 | 3 => c.make_flood()
+        5 => c.make_tornado()
+        6 => c.make_earthquake()
+        7 | 8 => {
+            if c.pollution_average > 60 { c.make_monster() }
+        }
+        _ => {}
+    }
+}
+
+fn City.scenario_disaster(mut c: City) {
+    let wait = c.disaster_wait
+    match c.disaster_event {
+        2 => {
+            if wait == 1 { c.make_earthquake() }
+        }
+        3 => {
+            if wait % 10 == 0 { c.make_fire_bombs() }
+        }
+        5 => {
+            if wait == 1 { c.make_monster() }
+        }
+        7 => {
+            if wait == 1 { c.make_meltdown() }
+        }
+        8 => {
+            if wait % 24 == 0 { c.make_flood() }
+        }
+        _ => {}
+    }
+    if wait > 0 { c.disaster_wait -= 1 } else { c.disaster_event = 0 }
+}
+
+pub fn City.make_meltdown(mut c: City) {
+    for x in 0i32..W - 1 {
+        for y in 0i32..H - 1 {
+            if c.tile(x, y) == NUCLEAR {
+                c.meltdown(x, y)
+                return
+            }
+        }
+    }
+}
+
+pub fn City.make_fire_bombs(mut c: City) {
+    let count = 2 + (c.random16() & 1)
+    while count > 0 {
+        let x = c.random(W - 1)
+        let y = c.random(H - 1)
+        c.explosion(x, y)
+        c.tell(MESSAGE_FIREBOMBING, x, y, PICTURE | IMPORTANT)
+        count -= 1
+    }
+}
+
+pub fn City.make_earthquake(mut c: City) {
+    let strength = c.random(700) + 300
+    c.tell(SHAKE, strength / 100, 0, 0)
+    c.tell(MESSAGE_EARTHQUAKE, c.center_x, c.center_y, PICTURE)
+    for z in 0i32..strength {
+        let x = c.random(W - 1)
+        let y = c.random(H - 1)
+        let v = c.cell(x, y)
+        if v & ZONEBIT == 0 && v & LOMASK >= RESBASE && v & LOMASK <= LASTZONE {
+            c.put(x, y, if z & 3 != 0 { c.random_rubble() } else { c.random_fire() })
+        }
+    }
+}
+
+fn City.set_fire(mut c: City) {
+    let x = c.random(W - 1)
+    let y = c.random(H - 1)
+    let v = c.cell(x, y)
+    if v & ZONEBIT == 0 && v & LOMASK > LHTHR && v & LOMASK < LASTZONE {
+        c.put(x, y, c.random_fire())
+        c.tell(MESSAGE_FIRE_REPORTED, x, y, PICTURE)
+    }
+}
+
+/// The fire that the player lights.
+pub fn City.make_fire(mut c: City) {
+    for _ in 0..40 {
+        let x = c.random(W - 1)
+        let y = c.random(H - 1)
+        let v = c.cell(x, y)
+        if v & ZONEBIT == 0 && v & BURNBIT != 0 && v & LOMASK > 21 && v & LOMASK < LASTZONE {
+            c.put(x, y, c.random_fire())
+            c.tell(MESSAGE_FIRE_REPORTED, x, y, 0)
+            return
+        }
+    }
+}
+
+
+pub fn City.make_flood(mut c: City) {
+    for _ in 0..300 {
+        let x = c.random(W - 1)
+        let y = c.random(H - 1)
+        let t = c.tile(x, y)
+        if t > CHANNEL && t <= WATER_HIGH {
+            for d in 0..4u64 {
+                let xx = x + DX[d]
+                let yy = y + DY[d]
+                if on_map(xx, yy) {
+                    let v = c.cell(xx, yy)
+                    if v == DIRT || v & (BULLBIT | BURNBIT) == BULLBIT | BURNBIT {
+                        c.put(xx, yy, FLOOD)
+                        c.flood_count = 30
+                        c.tell(MESSAGE_FLOODING_REPORTED, xx, yy, PICTURE)
+                        return
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn City.do_flood(mut c: City, x: i32, y: i32) {
+    if c.flood_count <= 0 {
+        if c.random16() & 15 == 0 { c.put(x, y, DIRT) }
+        return
+    }
+    for d in 0..4u64 {
+        if c.random16() & 7 == 0 {
+            let xx = x + DX[d]
+            let yy = y + DY[d]
+            if on_map(xx, yy) {
+                let v = c.cell(xx, yy)
+                let t = v & LOMASK
+                if v & BURNBIT != 0 || v == DIRT || (t >= WOODS5 && t < FLOOD) {
+                    if v & ZONEBIT != 0 { c.fire_zone(xx, yy, t) }
+                    c.put(xx, yy, FLOOD + c.random(2))
+                }
+            }
+        }
+    }
+}

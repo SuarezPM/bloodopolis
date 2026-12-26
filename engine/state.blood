@@ -1,0 +1,176 @@
+namespace bloodcity
+
+// The state as numbers with names, in the same order as check/reference.cpp. Made by check/fields.py.
+
+@overflow(wrap)
+fn mix(h: u64, v: i32) -> u64 { (h ^ v.to_i64().to_u64()) * 1099511628211 }
+
+fn hash_bytes(xs: [u8]) -> u64 {
+    let h: u64 = 14695981039346656037
+    for x in xs { h = mix(h, x.to_i32()) }
+    h
+}
+
+fn hash_shorts(xs: [i16]) -> u64 {
+    let h: u64 = 14695981039346656037
+    for x in xs { h = mix(h, x.to_i32()) }
+    h
+}
+
+fn City.hash_map(c: City) -> u64 {
+    let h: u64 = 14695981039346656037
+    for x in c.map { h = mix(h, x.to_i32()) }
+    h
+}
+
+/// Gives every part of the state to `see`, with its name.
+@inline(never)
+pub fn City.parts(c: City, mut out: std.bytes.Bytes, text: bool) -> u64 {
+    let h: u64 = 14695981039346656037
+    h = part(h, mut out, text, "map", c.hash_map())
+    h = part(h, mut out, text, "powerGridMap", hash_bytes(c.power))
+    h = part(h, mut out, text, "populationDensityMap", hash_bytes(c.pop_density))
+    h = part(h, mut out, text, "trafficDensityMap", hash_bytes(c.traffic))
+    h = part(h, mut out, text, "pollutionDensityMap", hash_bytes(c.pollution))
+    h = part(h, mut out, text, "landValueMap", hash_bytes(c.land_value))
+    h = part(h, mut out, text, "crimeRateMap", hash_bytes(c.crime))
+    h = part(h, mut out, text, "terrainDensityMap", hash_bytes(c.terrain))
+    h = part(h, mut out, text, "rateOfGrowthMap", hash_shorts(c.growth))
+    h = part(h, mut out, text, "fireStationMap", hash_shorts(c.fire_station))
+    h = part(h, mut out, text, "fireStationEffectMap", hash_shorts(c.fire_effect_map))
+    h = part(h, mut out, text, "policeStationMap", hash_shorts(c.police_station))
+    h = part(h, mut out, text, "policeStationEffectMap", hash_shorts(c.police_effect_map))
+    h = part(h, mut out, text, "comRateMap", hash_shorts(c.com_rate))
+    h = part(h, mut out, text, "resHist", hash_shorts(c.res_hist))
+    h = part(h, mut out, text, "comHist", hash_shorts(c.com_hist))
+    h = part(h, mut out, text, "indHist", hash_shorts(c.ind_hist))
+    h = part(h, mut out, text, "moneyHist", hash_shorts(c.money_hist))
+    h = part(h, mut out, text, "pollutionHist", hash_shorts(c.pollution_hist))
+    h = part(h, mut out, text, "crimeHist", hash_shorts(c.crime_hist))
+    h = part(h, mut out, text, "roadTotal", c.road_total.to_i64().to_u64())
+    h = part(h, mut out, text, "railTotal", c.rail_total.to_i64().to_u64())
+    h = part(h, mut out, text, "firePop", c.fire_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "resPop", c.res_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "comPop", c.com_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "indPop", c.ind_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "totalPop", c.total_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "totalPopLast", c.total_pop_last.to_i64().to_u64())
+    h = part(h, mut out, text, "resZonePop", c.res_zone_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "comZonePop", c.com_zone_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "indZonePop", c.ind_zone_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "totalZonePop", c.total_zone_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "hospitalPop", c.hospital_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "churchPop", c.church_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "stadiumPop", c.stadium_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "policeStationPop", c.police_station_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "fireStationPop", c.fire_station_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "coalPowerPop", c.coal_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "nuclearPowerPop", c.nuclear_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "seaportPop", c.seaport_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "airportPop", c.airport_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "needHospital", c.need_hospital.to_i64().to_u64())
+    h = part(h, mut out, text, "needChurch", c.need_church.to_i64().to_u64())
+    h = part(h, mut out, text, "crimeAverage", c.crime_average.to_i64().to_u64())
+    h = part(h, mut out, text, "pollutionAverage", c.pollution_average.to_i64().to_u64())
+    h = part(h, mut out, text, "landValueAverage", c.land_value_average.to_i64().to_u64())
+    h = part(h, mut out, text, "trafficAverage", c.traffic_average.to_i64().to_u64())
+    h = part(h, mut out, text, "cityTime", c.city_time.to_i64().to_u64())
+    h = part(h, mut out, text, "cityMonth", c.city_month.to_i64().to_u64())
+    h = part(h, mut out, text, "cityYear", c.city_year.to_i64().to_u64())
+    h = part(h, mut out, text, "roadFund", c.road_fund.to_i64().to_u64())
+    h = part(h, mut out, text, "policeFund", c.police_fund.to_i64().to_u64())
+    h = part(h, mut out, text, "fireFund", c.fire_fund.to_i64().to_u64())
+    h = part(h, mut out, text, "roadValue", c.road_value.to_i64().to_u64())
+    h = part(h, mut out, text, "policeValue", c.police_value.to_i64().to_u64())
+    h = part(h, mut out, text, "fireValue", c.fire_value.to_i64().to_u64())
+    h = part(h, mut out, text, "roadSpend", c.road_spend.to_i64().to_u64())
+    h = part(h, mut out, text, "policeSpend", c.police_spend.to_i64().to_u64())
+    h = part(h, mut out, text, "fireSpend", c.fire_spend.to_i64().to_u64())
+    h = part(h, mut out, text, "roadEffect", c.road_effect.to_i64().to_u64())
+    h = part(h, mut out, text, "policeEffect", c.police_effect.to_i64().to_u64())
+    h = part(h, mut out, text, "fireEffect", c.fire_effect.to_i64().to_u64())
+    h = part(h, mut out, text, "taxFund", c.tax_fund.to_i64().to_u64())
+    h = part(h, mut out, text, "cityTax", c.city_tax.to_i64().to_u64())
+    h = part(h, mut out, text, "cityTaxAverage", c.tax_average.to_i64().to_u64())
+    h = part(h, mut out, text, "totalFunds", c.funds.to_i64().to_u64())
+    h = part(h, mut out, text, "cityYes", c.city_yes.to_i64().to_u64())
+    h = part(h, mut out, text, "cityPop", c.city_pop.to_i64().to_u64())
+    h = part(h, mut out, text, "cityPopDelta", c.city_pop_delta.to_i64().to_u64())
+    h = part(h, mut out, text, "cityAssessedValue", c.assessed_value.to_i64().to_u64())
+    h = part(h, mut out, text, "cityClass", c.city_class.to_i64().to_u64())
+    h = part(h, mut out, text, "cityScore", c.city_score.to_i64().to_u64())
+    h = part(h, mut out, text, "cityScoreDelta", c.city_score_delta.to_i64().to_u64())
+    h = part(h, mut out, text, "resValve", c.res_valve.to_i64().to_u64())
+    h = part(h, mut out, text, "comValve", c.com_valve.to_i64().to_u64())
+    h = part(h, mut out, text, "indValve", c.ind_valve.to_i64().to_u64())
+    h = part(h, mut out, text, "crimeRamp", c.crime_ramp.to_i64().to_u64())
+    h = part(h, mut out, text, "pollutionRamp", c.pollution_ramp.to_i64().to_u64())
+    h = part(h, mut out, text, "cashFlow", c.cash_flow.to_i64().to_u64())
+    h = part(h, mut out, text, "floodCount", c.flood_count.to_i64().to_u64())
+    h = part(h, mut out, text, "simCycle", c.sim_cycle.to_i64().to_u64())
+    h = part(h, mut out, text, "phaseCycle", c.phase.to_i64().to_u64())
+    h = part(h, mut out, text, "poweredZoneCount", c.powered_zones.to_i64().to_u64())
+    h = part(h, mut out, text, "unpoweredZoneCount", c.unpowered_zones.to_i64().to_u64())
+    h = part(h, mut out, text, "nextRandom", c.next_random.to_i32().to_i64().to_u64())
+    h = part(h, mut out, text, "cityCenterX", c.center_x.to_i64().to_u64())
+    h = part(h, mut out, text, "cityCenterY", c.center_y.to_i64().to_u64())
+    h = part(h, mut out, text, "pollutionMaxX", c.pollution_max_x.to_i64().to_u64())
+    h = part(h, mut out, text, "pollutionMaxY", c.pollution_max_y.to_i64().to_u64())
+    h = part(h, mut out, text, "crimeMaxX", c.crime_max_x.to_i64().to_u64())
+    h = part(h, mut out, text, "crimeMaxY", c.crime_max_y.to_i64().to_u64())
+    h = part(h, mut out, text, "cityPopLast", c.city_pop_last.to_i64().to_u64())
+    h = part(h, mut out, text, "categoryLast", c.category_last.to_i64().to_u64())
+    h = part(h, mut out, text, "gameLevel", c.level.to_i64().to_u64())
+    h = part(h, mut out, text, "disasterEvent", c.disaster_event.to_i64().to_u64())
+    h = part(h, mut out, text, "disasterWait", c.disaster_wait.to_i64().to_u64())
+    h = part(h, mut out, text, "scoreType", c.score_type.to_i64().to_u64())
+    h = part(h, mut out, text, "scoreWait", c.score_wait.to_i64().to_u64())
+    h = part(h, mut out, text, "powerStackPointer", c.power_top.to_i64().to_u64())
+    h = part(h, mut out, text, "spriteCycle", c.sprite_cycle.to_i64().to_u64())
+    h = part(h, mut out, text, "absDist", c.abs_dist.to_i64().to_u64())
+    h = part(h, mut out, text, "speedCycle", c.speed_cycle.to_i64().to_u64())
+    h = part(h, mut out, text, "scenario", c.scenario.to_i64().to_u64())
+    h = part(h, mut out, text, "resCap", if c.res_cap { 1 } else { 0 })
+    h = part(h, mut out, text, "comCap", if c.com_cap { 1 } else { 0 })
+    h = part(h, mut out, text, "indCap", if c.ind_cap { 1 } else { 0 })
+    h = part(h, mut out, text, "autoBudget", if c.auto_budget { 1 } else { 0 })
+    h = part(h, mut out, text, "autoBulldoze", if c.auto_bulldoze { 1 } else { 0 })
+    h = part(h, mut out, text, "enableDisasters", if c.disasters { 1 } else { 0 })
+    h = part(h, mut out, text, "externalMarket", c.external_market.to_bits().to_u64())
+    h = part(h, mut out, text, "roadPercent", c.road_percent.to_bits().to_u64())
+    h = part(h, mut out, text, "policePercent", c.police_percent.to_bits().to_u64())
+    h = part(h, mut out, text, "firePercent", c.fire_percent.to_bits().to_u64())
+    for i in 0..10u64 { h = part(h, mut out, text, "votes", c.votes[i].to_u64()) }
+    for i in 0..4u64 { h = part(h, mut out, text, "problems", c.problems[i].to_u64()) }
+    let i = c.sprite_list
+    while i > 0 {
+        let s = c.sprites[(i - 1).to_u64()]
+        h = part(h, mut out, text, "sprite.type", s.kind.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.frame", s.frame.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.x", s.x.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.y", s.y.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.origX", s.orig_x.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.origY", s.orig_y.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.destX", s.dest_x.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.destY", s.dest_y.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.count", s.count.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.soundCount", s.sound_count.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.dir", s.dir.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.newDir", s.new_dir.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.step", s.step.to_i64().to_u64())
+        h = part(h, mut out, text, "sprite.flag", s.flag.to_i64().to_u64())
+        i = s.next
+    }
+    h
+}
+
+@overflow(wrap)
+fn part(h: u64, mut out: std.bytes.Bytes, text: bool, name: str, v: u64) -> u64 {
+    if text {
+        out.push_str(name)
+        out.push_str(" ")
+        out.push_i64(v.to_i64())
+        out.push_str("\n")
+    }
+    (h ^ v) * 1099511628211
+}

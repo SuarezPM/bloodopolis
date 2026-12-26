@@ -1,0 +1,107 @@
+namespace bloodcity
+
+const ROAD_COST: [f32; 3] = [0.7, 0.9, 1.2]
+const TAX_YIELD: [f32; 3] = [1.4, 1.2, 0.8]
+
+pub fn City.collect_tax(mut c: City) {
+    let level = c.level.to_u64()
+    c.tax_average = 0
+    c.police_fund = c.police_station_pop * 100
+    c.fire_fund = c.fire_station_pop * 100
+    c.road_fund = ((c.road_total + c.rail_total * 2).to_f32() * ROAD_COST[level]).to_i32()
+    c.tax_fund = ((c.total_pop * c.land_value_average / 120 * c.city_tax).to_f32() * TAX_YIELD[level]).to_i32()
+    c.cash_flow = 0
+    if c.total_pop > 0 {
+        c.cash_flow = short(c.tax_fund - (c.police_fund + c.fire_fund + c.road_fund))
+        c.do_budget()
+    } else {
+        c.full_effect()
+    }
+}
+
+pub fn City.full_effect(mut c: City) {
+    c.road_effect = MAX_ROAD_EFFECT
+    c.police_effect = MAX_STATION_EFFECT
+    c.fire_effect = MAX_STATION_EFFECT
+}
+
+fn share(part: i32, whole: i32) -> f32 { if part > 0 { part.to_f32() / whole.to_f32() } else { 0.0 } }
+
+/// Divides the money among roads, fire and police, in this order when there isn't enough.
+pub fn City.plan_budget(mut c: City) -> bool {
+    let fire = (c.fire_fund.to_f32() * c.fire_percent).to_i32()
+    let police = (c.police_fund.to_f32() * c.police_percent).to_i32()
+    let road = (c.road_fund.to_f32() * c.road_percent).to_i32()
+    let total = fire + police + road
+    let money = c.tax_fund + c.funds
+    c.road_value = road
+    c.fire_value = fire
+    c.police_value = police
+    if money > total { return true }
+    if total <= 0 {
+        c.road_value = 0
+        c.fire_value = 0
+        c.police_value = 0
+        c.road_percent = 1.0
+        c.fire_percent = 1.0
+        c.police_percent = 1.0
+        return money > total
+    }
+    if money > road {
+        money -= road
+        if money > fire {
+            money -= fire
+            if money > police {
+                money -= police
+            } else {
+                c.police_value = money
+                c.police_percent = share(money, c.police_fund)
+            }
+        } else {
+            c.fire_value = money
+            c.police_value = 0
+            c.police_percent = 0.0
+            c.fire_percent = share(money, c.fire_fund)
+        }
+    } else {
+        c.road_value = money
+        c.fire_value = 0
+        c.police_value = 0
+        c.fire_percent = 0.0
+        c.police_percent = 0.0
+        c.road_percent = share(money, c.road_fund)
+    }
+    // the original compares what is left with the whole
+    money > total
+}
+
+fn City.do_budget(mut c: City) {
+    let enough = c.plan_budget()
+    if c.auto_budget && enough {
+        c.funds += c.tax_fund - (c.fire_value + c.police_value + c.road_value)
+        c.fire_spend = c.fire_fund
+        c.police_spend = c.police_fund
+        c.road_spend = c.road_fund
+        return
+    }
+    if c.auto_budget {
+        c.auto_budget = false
+        c.tell(MESSAGE_NO_MONEY, -1, -1, IMPORTANT)
+    }
+    c.message(BUDGET_TIME)
+    c.fire_spend = c.fire_value
+    c.police_spend = c.police_value
+    c.road_spend = c.road_value
+    c.funds += c.tax_fund - (c.fire_spend + c.police_spend + c.road_spend)
+}
+
+fn effect(most: i32, spent: i32, wanted: i32) -> i32 {
+    if wanted > 0 { short((most.to_f32() * spent.to_f32() / wanted.to_f32()).to_i32()) } else { most }
+}
+
+/// What the money that was spent brings. The player's budget window calls it.
+pub fn City.update_effects(mut c: City) {
+    c.road_effect = effect(MAX_ROAD_EFFECT, c.road_spend, c.road_fund)
+    c.police_effect = effect(MAX_STATION_EFFECT, c.police_spend, c.police_fund)
+    c.fire_effect = effect(MAX_STATION_EFFECT, c.fire_spend, c.fire_fund)
+}
