@@ -14,3 +14,4 @@ Times are local (-03). Differences are what the comparison with the original fou
 - Tools, terrain, scenarios and scripted players: again no difference with the original. 80 planted faults: 55 noticed, 24 not, 1 refused by the compiler; the cases were too poor (cities without people), so players now also play in the 32 city files.
 - The page: first drawn with WebGL 2, which the first browser we opened it in doesn't have; now Canvas 2D.
 - The automated play-through found: on a phone four of the five speed buttons lay outside the screen (seen in the picture, not by the first version of the test).
+- Planted faults again, with players in the 32 city files: 64 of 80 noticed. One group of the others was a real gap: the news for the player weren't compared. Now they are (number, place, picture, importance), and nothing differed. The table of moving tiles is now a test against the original's table. Of the rest some can't change anything, others need rare cases.

@@ -83,6 +83,19 @@ fn act(mut c: City, a: [i32], last: i32) -> i32 {
     last
 }
 
+/// Adds the messages since `seen` to the hash of all news; sounds aren't compared.
+@overflow(wrap)
+fn listen(c: City, mut seen: u32, mut news: u64) {
+    if c.event_count - seen > EVENTS { news = 0 }
+    while seen != c.event_count {
+        let e = c.events[seen % EVENTS]
+        if e & 0xff < 128 { news = (news ^ e.to_u64()) * 1099511628211 }
+        seen += 1
+    }
+}
+
+fn whole(c: City, mut out: std.bytes.Bytes, text: bool, news: u64) -> u64 { part(c.parts(mut out, text), mut out, text, "news", news) }
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let a = std.os.args()
     if a.len() < 4 { return 2 }
@@ -109,8 +122,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
     let at = 0u64
     let result = 9i32
     c.next_random = number(a[1]).to_u32()
+    let seen = c.event_count
+    let news: u64 = 14695981039346656037
     let out = std.bytes.Bytes.new()
-    let h = c.parts(mut out, dump == -1)
+    let h = whole(c, mut out, dump == -1, news)
     if dump == -2 {
         out.push_str("-1 ")
         push_hex(mut out, h)
@@ -122,6 +137,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
             let line = script.slice(at, at + 7)
             at += 7
             result = act(mut c, line, result)
+            listen(c, mut seen, mut news)
             if dump == -2 {
                 out.push_i64(t)
                 out.push_str(" act")
@@ -132,13 +148,14 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
                 out.push_str(": ")
                 out.push_i64(result.to_i64())
                 out.push_str(" ")
-                push_hex(mut out, c.parts(mut out, false))
+                push_hex(mut out, whole(c, mut out, false, news))
                 out.push_str("\n")
             }
         }
         c.tick()
+        listen(c, mut seen, mut news)
         if animate { c.animate() }
-        if dump == -2 || t == dump { h = c.parts(mut out, t == dump) }
+        if dump == -2 || t == dump { h = whole(c, mut out, t == dump, news) }
         if dump == -2 {
             out.push_i64(t)
             out.push_str(" ")

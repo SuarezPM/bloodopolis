@@ -37,9 +37,19 @@ static void part(const char *name, int64_t v) { if (text) fprintf(out, "%s %lld\
 template <class T> static int64_t bytes(const T *p, size_t n) { uint64_t h = START; for (size_t i = 0; i < n; i++) h = (h ^ (uint64_t)(int64_t)p[i]) * PRIME; return (int64_t)h; }
 static int64_t bits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 
+// The news for the player, as the port keeps them: number, picture, important, place
+static uint64_t news = START;
+struct Ear : ConsoleCallback {
+  void sendMessage(Micropolis *, emscripten::val, int id, int x, int y, bool picture, bool important) override {
+    uint32_t e = id | (picture | important << 1) << 8 | ((x + 1) & 255) << 16 | (uint32_t)((y + 1) & 255) << 24;
+    news = (news ^ e) * PRIME;
+  }
+};
+
 static uint64_t state(Micropolis &m) {
   H = START;
 #include "state.h"
+  part("news", news);
   return H;
 }
 
@@ -97,7 +107,7 @@ int main(int c, char **v) {
   const char *d = getenv("DUMP");
   int dump = d ? atoi(d) : -2;
   Micropolis &m = *new (calloc(1, sizeof(Micropolis))) Micropolis;
-  m.setCallback(new ConsoleCallback(), emscripten::val::null());
+  m.setCallback(new Ear(), emscripten::val::null());
   m.init();
   if (!strncmp(v[4], "gen:", 4)) m.generateSomeCity(atoi(v[4] + 4));
   else if (getenv("SCENARIO")) { if (!scenario(m, atoi(getenv("SCENARIO")), v[4])) return 4; }
@@ -107,6 +117,7 @@ int main(int c, char **v) {
   auto next = [&] { more = script && fscanf(script, "%d %d %d %d %d %d %d", s, s + 1, s + 2, s + 3, s + 4, s + 5, s + 6) == 7; };
   next();
   m.seedRandom(seed); m.setSpeed(3); m.setPasses(1);
+  news = START;
   if (dump == -1) text = true;
   uint64_t h = state(m);
   if (dump == -2) fprintf(out, "-1 %016llx\n", (unsigned long long)h);
