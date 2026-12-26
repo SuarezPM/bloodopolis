@@ -91,7 +91,8 @@ const look = (v, blink) => {
   const t = v & 1023
   return blink && (v & 0x8400) === 0x400 ? 827 : t < TILES ? t : 414 + (t - TILES) % 9 // a zone without power flashes
 }
-const put = (g, t, x, y) => g.drawImage(tiles, (t & 31) * 16, (t >> 5) * 16, 16, 16, x * 16, y * 16, 16, 16)
+// before a game begins the sea is red
+const put = (g, t, x, y) => (t === 4 && !started && g === brush) ? (g.fillStyle = '#dc1f3a', g.fillRect(x * 16, y * 16, 16, 16)) : g.drawImage(tiles, (t & 31) * 16, (t >> 5) * 16, 16, 16, x * 16, y * 16, 16, 16)
 const paintTown = (blink) => {
   const m = map()
   for (let i = 0; i < 12000; i++) {
@@ -586,7 +587,7 @@ const draw = (now) => {
   const blink = now % 1200 < 600
   if ((!realm || realm.own) && (changed || blink !== draw.blink)) { paintTown(blink); draw.blink = blink; if (changed) paintVeil(); changed = false }
   const k = eye.z * ratio / 16
-  pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = started && !realm ? '#0d0f17' : '#6666e6'; pen.fillRect(0, 0, w, h)
+  pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = started && !realm ? '#0d0f17' : (started ? '#6666e6' : '#dc1f3a'); pen.fillRect(0, 0, w, h)
   pen.imageSmoothingEnabled = k < 1; pen.imageSmoothingQuality = 'low'
   pen.setTransform(k, 0, 0, k, Math.round(w / 2 - (eye.x + shake * (Math.random() - .5)) * 16 * k), Math.round(h / 2 - (eye.y + shake * (Math.random() - .5)) * 16 * k))
   if (realm) drawCountry(k)
@@ -696,7 +697,7 @@ let started = false, seed = 0, level = 0
 // The first picture: a city whose blocks write its name, with an airport that works
 const poster = () => {
   zero(C); flag('disasters', 0); set('funds', 1e6)
-  const m = map().fill(4), block = (x, y, first) => { for (let i = 0; i < 25; i++) { const c = (x - 1 + i % 5) * H + y - 1 + (i / 5 | 0); if (m[c] === 4) m[c] = 37 } for (let i = 0; i < 9; i++) m[(x + i % 3) * H + y + (i / 3 | 0)] = first + i }
+  const m = map().fill(4), block = (x, y, first) => { for (let i = 0; i < 9; i++) m[(x + i % 3) * H + y + (i / 3 | 0)] = first + i }
   const FONT = { B: 'e9e9e', L: '8888f', O: '69996', D: 'e999e', I: 'e444e', P: 'e9e88', S: '7861e' }
   ;['BLOOD', 'OPOLIS'].forEach((word, k) => [...word].forEach((a, i) => [...FONT[a]].forEach((row, y) => {
     for (let x = 0; x < 4; x++) if (parseInt(row, 16) >> (3 - x) & 1) block(24 - k * 8 + i * 15 + x * 3, 22 + k * 19 + y * 3, k ? 432 + 9 * (Math.random() * 20 | 0) : 261 + 9 * (Math.random() * 16 | 0))
@@ -719,7 +720,7 @@ const fresh = () => {
 }
 const land = () => { zero(GHOST); E.city_generate(GHOST, seed, level); small(GHOST, $('land')) }
 const begin = (name) => {
-  closeCountry(); mode(); cityName = name; started = true; $('news').textContent = ''; for (const k in said) delete said[k]; seen = get('event_count') >>> 0; changed = true; before.clear(); owed = 0; lookAt(60, 50, Math.max(least() * 1.15, 14)); close(); setSpeed(1); hello = true
+  closeCountry(); mode(); cityName = name; started = true; shown.fill(-1); $('news').textContent = ''; for (const k in said) delete said[k]; seen = get('event_count') >>> 0; changed = true; before.clear(); owed = 0; lookAt(60, 50, Math.max(least() * 1.15, 14)); close(); setSpeed(1); hello = true
 }
 let hello = false
 const budget = () => {
@@ -786,7 +787,7 @@ picker.type = 'file'; picker.accept = '.cty'
 picker.onchange = async () => { const f = picker.files[0]; if (f) load(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.\w+$/, '')); picker.value = '' }
 
 const ACTIONS = {
-  country: async () => { closeCountry(); await openCountry(); started = true; close(); eye.x = eye.tx = COLS * GX / 2; eye.y = eye.ty = ROWS * GY / 2; eye.z = eye.tz = least(); setSpeed(3); mode() },
+  country: async () => { closeCountry(); await openCountry(); started = true; shown.fill(-1); close(); eye.x = eye.tx = COLS * GX / 2; eye.y = eye.ty = ROWS * GY / 2; eye.z = eye.tz = least(); setSpeed(3); mode() },
   leave: () => { giveBack(); mode(); lookAt(eye.tx, eye.ty, 1.6) },
   title, fresh, budget, people, graphs, close, go: () => { close(); setSpeed(lastSpeed) },
   level: (i, b) => { level = +i; for (const o of $('levels').children) o.classList.toggle('on', o === b); land() }, other: () => { seed = (Math.random() * 1e6) | 0; land() },
@@ -823,7 +824,7 @@ for (const t of TOOLS) {
 }
 $('hereGo').textContent = L('Govern this city', 'Gobernar esta ciudad'); $('hereGo').onclick = () => realm?.here && takeOver(realm.here.id)
 $('hereIn').textContent = L('Come closer', 'Acercarse'); $('hereIn').onclick = () => realm?.here && flyTo(realm.here, 14)
-$('menu').textContent = 'BLOODOPOLIS'; $('menu').onclick = title; $('rci').onclick = budget; $('rci').title = L('What the city wants: homes, shops, industry', 'Lo que pide la ciudad: viviendas, comercios, industria')
+$('menu').textContent = 'Bloodopolis'; $('menu').onclick = title; $('rci').onclick = budget; $('rci').title = L('What the city wants: homes, shops, industry', 'Lo que pide la ciudad: viviendas, comercios, industria')
 text('lDate', L('Date', 'Fecha')); text('lFunds', L('Funds', 'Fondos')); text('lPop', L('Population', 'Población'))
 const fit = () => { ratio = Math.min(devicePixelRatio || 1, 2); limit(); if (!started) lookAt(60, 47, Math.min(innerWidth / 94, innerHeight / 72)) }
 onresize = fit; fit()

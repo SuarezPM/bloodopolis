@@ -112,6 +112,12 @@ int main(int c, char **v) {
   if (!strncmp(v[4], "gen:", 4)) m.generateSomeCity(atoi(v[4] + 4));
   else if (getenv("SCENARIO")) { if (!scenario(m, atoi(getenv("SCENARIO")), v[4])) return 4; }
   else if (strcmp(v[4], "new") && !m.loadCity(v[4])) return 4;
+  int maps = getenv("MAPS") ? atoi(getenv("MAPS")) : 0;           // MAPS=N: the bare map after every N steps, and nothing else
+  if (maps) {
+    m.seedRandom(seed); m.setSpeed(3); m.setPasses(1);
+    for (int t = 0; t < steps; t++) { m.simTick(); if (animate) m.animateTiles(); if (t % maps == maps - 1) fwrite(m.mapBase, 2, WORLD_W * WORLD_H, out); }
+    fflush(out); return 0;
+  }
   FILE *script = c > 5 ? fopen(v[5], "r") : NULL;
   int s[7], more = 0, result = 9;
   auto next = [&] { more = script && fscanf(script, "%d %d %d %d %d %d %d", s, s + 1, s + 2, s + 3, s + 4, s + 5, s + 6) == 7; };

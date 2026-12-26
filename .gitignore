@@ -2,3 +2,4 @@ out/
 .blood/
 __pycache__/
 node_modules/
+labdata/
