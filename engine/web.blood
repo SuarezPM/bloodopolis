@@ -20,12 +20,13 @@ pub fn city_generate(mut c: City, seed: i32, level: i32) {
     c.generate(seed)
 }
 
-/// `steps` ticks; the tiles that move take a step after every `each` ticks.
+/// `steps` ticks. The tiles that move take a step whenever the phase can be divided by `each`, a power of 2 up to 16:
+/// it doesn't matter how the ticks are divided among calls.
 @export("city_run")
 pub fn city_run(mut c: City, steps: i32, each: i32) {
-    for i in 1i32..=steps {
+    for _ in 0i32..steps {
         c.tick()
-        if i % each == 0 { c.animate() }
+        if c.phase % each == 0 { c.animate() }
     }
 }
 
@@ -44,3 +45,11 @@ pub fn city_fund(mut c: City, what: i32, percent: i32) { c.set_funding(what, per
 
 @export("city_disaster")
 pub fn city_disaster(mut c: City, what: i32) { c.disaster(what) }
+
+/// A month of the first mayor: `notes` are 64 numbers that the page keeps for it.
+@export("city_govern")
+pub fn city_govern(mut c: City, mut o: Orders, mut notes: [i32]) {
+    o.count = 0
+    planner(c, mut o, mut notes)
+    c.obey(o)
+}

@@ -1,0 +1,58 @@
+namespace bloodcity
+
+// What a mayor may do. Each month a mayor sees the whole city, writes orders, and keeps notes for the next month.
+
+@repr(C)
+@derive(Copy)
+pub struct Order {
+    pub what: i32
+    pub a: i32
+    pub b: i32
+    pub c: i32
+    pub d: i32
+    pub e: i32
+}
+
+@repr(C)
+pub struct Orders {
+    pub count: i32
+    pub list: [Order; 64]
+}
+
+/// Builds with a tool on one place. A zone or building stands around (x, y).
+pub fn Orders.build(mut o: Orders, tool: i32, x: i32, y: i32) { o.line(tool, x, y, x, y) }
+
+/// Draws a road, rail or wire in a line, or uses any other tool at the end of it.
+pub fn Orders.line(mut o: Orders, tool: i32, x0: i32, y0: i32, x: i32, y: i32) {
+    o.add(Order { what: 1, a: tool, b: x0, c: y0, d: x, e: y })
+}
+
+/// 0 to 20.
+pub fn Orders.tax(mut o: Orders, percent: i32) { o.add(Order { what: 2, a: percent, b: 0, c: 0, d: 0, e: 0 }) }
+
+/// Roads 0, police 1, fire 2; percent 0 to 100.
+pub fn Orders.fund(mut o: Orders, what: i32, percent: i32) { o.add(Order { what: 3, a: what, b: percent, c: 0, d: 0, e: 0 }) }
+
+fn Orders.add(mut o: Orders, order: Order) {
+    if o.count < 64 {
+        o.list[o.count.to_u64()] = order
+        o.count += 1
+    }
+}
+
+/// Does what the mayor ordered, with the same tools and costs as for a person. What makes no sense is left out.
+pub fn City.obey(mut c: City, o: Orders) {
+    for i in 0i32..clamp(o.count, 0, 64) {
+        let q = o.list[i.to_u64()]
+        if q.what == 1 {
+            let inside = on_map(q.b, q.c) && on_map(q.d, q.e)
+            if q.a >= 0 && q.a <= 15 && inside {
+                let _ = if q.b == q.d && q.c == q.e { c.tool(q.a, q.d, q.e) } else { c.drag(q.a, q.b, q.c, q.d, q.e) }
+            }
+        } else if q.what == 2 {
+            c.city_tax = clamp(q.a, 0, 20)
+        } else if q.what == 3 {
+            if q.a >= 0 && q.a <= 2 { c.set_funding(q.a, clamp(q.b, 0, 100).to_f32() / 100.0) }
+        }
+    }
+}

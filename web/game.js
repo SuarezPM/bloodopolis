@@ -4,7 +4,7 @@ import { AT, SIZE, SPRITE, SPRITE_SIZE } from '../out/layout.mjs'
 // The engine
 
 const bytes = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 255)
-const E = new WebAssembly.Instance(new WebAssembly.Module(bytes(WASM))).exports
+const MODULE = new WebAssembly.Module(bytes(WASM)), E = new WebAssembly.Instance(MODULE).exports
 E.__wasm_call_ctors?.()
 const alloc = (n) => E.blood_alloc(n, 16) >>> 0
 const FILE = 27120
@@ -84,6 +84,7 @@ const average = new Uint32Array(1024), tiles = sheet(512, 512), figures = sheet(
 
 // The whole city lies painted in `town`, 16 points to a cell; only the cells that change are painted again
 
+const text = (id, s) => { if ($(id).textContent !== s) $(id).textContent = s }
 const canvas = $('view'), pen = canvas.getContext('2d', { alpha: false })
 const town = sheet(W * 16, H * 16), brush = town.getContext('2d', { alpha: false }), shown = new Int16Array(W * H).fill(-1)
 const look = (v, blink) => {
@@ -124,9 +125,10 @@ const paintVeil = () => {
 
 const eye = { x: 60, y: 50, z: 24, tx: 60, ty: 50, tz: 24 }
 let ratio = 1, shake = 0
-const least = () => Math.min(innerWidth / 130, innerHeight / 110, 8)
+const least = () => (realm ? Math.min(innerWidth / (COLS * GX), innerHeight / (ROWS * GY)) : Math.min(innerWidth / 130, innerHeight / 110, 8))
 const limit = () => {
-  eye.tz = Math.max(least(), Math.min(96, eye.tz)); eye.tx = Math.max(0, Math.min(W, eye.tx)); eye.ty = Math.max(0, Math.min(H, eye.ty))
+  const [x, y, w, h] = realm ? [-realm.x, -realm.y, COLS * GX, ROWS * GY] : [0, 0, W, H]
+  eye.tz = Math.max(least(), Math.min(96, eye.tz)); eye.tx = Math.max(x, Math.min(x + w, eye.tx)); eye.ty = Math.max(y, Math.min(y + h, eye.ty))
 }
 const cellAt = (px, py, e = eye) => [e.x + (px - innerWidth / 2) / e.z, e.y + (py - innerHeight / 2) / e.z]
 const zoomAt = (px, py, f) => {
@@ -135,6 +137,169 @@ const zoomAt = (px, py, f) => {
   eye.tx += (px - innerWidth / 2) * k; eye.ty += (py - innerHeight / 2) * k; limit()
 }
 const lookAt = (x, y, z) => { eye.tx = x; eye.ty = y; if (z) eye.tz = z; limit() }
+
+// The country: a thousand cities, each with the whole engine and a mayor. Workers own them; the page keeps pictures.
+// Places count in cells. The city that is governed here lies at (0, 0), and the country's corner at (-realm.x, -realm.y).
+
+const COLS = 44, ROWS = 36, GX = 124, GY = 104, CITIES = 1000
+let realm = null
+const laborer = () => {
+  const S = 64 // ticks in a month
+  let E, AT, SIZE, ORDERS, average, seen = new Set(), turn = 0, until = 0
+  const cities = new Map(), view = (T, at, n) => new T(E.memory.buffer, at, n)
+  const make = (id, seed, state) => {
+    const c = E.blood_alloc(SIZE + 256, 16) >>> 0
+    view(Uint8Array, c, SIZE + 256).fill(0)
+    if (state) view(Uint8Array, c, SIZE + 256).set(state)
+    else { E.city_start(c, seed); E.city_generate(c, seed, 0); view(Int32Array, c + AT.funds, 1)[0] = 200000 }
+    cities.set(id, { id, c, at: 0 })
+  }
+  const run = (q, until) => {
+    while (q.at < until) {
+      if (q.at % S === 0) E.city_govern(q.c, ORDERS, q.c + SIZE, 64)
+      const n = Math.min(until, (q.at / S | 0) * S + S) - q.at
+      E.city_run(q.c, n, 4); q.at += n
+    }
+  }
+  const small = (q, out, o) => { // half a point for a cell
+    const m = view(Uint16Array, q.c + AT.map, 12000)
+    for (let y = 0; y < 50; y++) for (let x = 0; x < 60; x++) {
+      const i = x * 200 + y * 2, a = average[m[i] & 1023], b = average[m[i + 101] & 1023]
+      out[o + y * 60 + x] = ((a >>> 1 & 0x7f7f7f) + (b >>> 1 & 0x7f7f7f)) | 0xff000000
+    }
+  }
+  const near = (q) => {
+    const at = q.c + AT.sprites, list = [], n = view(Int32Array, q.c + AT.sprite_list, 1)[0]
+    for (let i = n, k = 0; i > 0 && k < 50; k++) { const s = view(Int32Array, at + (i - 1) * 60, 15); if (s[2] > 0) list.push(s[1], s[2], s[3], s[4]); i = s[0] }
+    return { id: q.id, map: view(Uint16Array, q.c + AT.map, 12000).slice(), sprites: list }
+  }
+  onmessage = ({ data: d }) => {
+    if (d.module) {
+      ({ AT, SIZE, average } = d); E = new WebAssembly.Instance(d.module).exports; E.__wasm_call_ctors?.(); ORDERS = E.blood_alloc(4 + 64 * 24, 16) >>> 0
+      for (const [id, seed] of d.cities) make(id, seed)
+    } else if (d.take !== undefined) { // the visitor governs it now
+      const q = cities.get(d.take); cities.delete(d.take); run(q, until); postMessage({ taken: d.take, state: view(Uint8Array, q.c, SIZE + 256).slice() }); E.blood_free(q.c, SIZE + 256); return
+    } else if (d.give !== undefined) { make(d.give, 0, d.state); cities.get(d.give).at = d.at; return }
+    if (d.seen) seen = new Set(d.seen)
+    until = d.until || until
+    const all = [...cities.values()], t = performance.now()
+    for (const q of all) if (until - q.at >= 16 || seen.has(q.id)) run(q, until)
+    const count = Math.min(all.length, d.module ? all.length : Math.ceil(all.length / 12)), ids = [], small32 = new Uint32Array(count * 3000)
+    for (let i = 0; i < count; i++) { const q = all[turn++ % all.length]; small(q, small32, i * 3000); ids.push(q.id) }
+    const people = new Int32Array(all.length * 2)
+    all.forEach((q, i) => { people[i * 2] = q.id; people[i * 2 + 1] = view(Int32Array, q.c + AT.city_pop_last, 1)[0] })
+    const maps = all.filter((q) => seen.has(q.id)).map(near)
+    postMessage({ until, ids, small: small32, people, maps, ms: performance.now() - t }, [small32.buffer, people.buffer, ...maps.map((m) => m.map.buffer)])
+  }
+}
+const nameOf = (seed) => {
+  const pick = (l, k) => l[(Math.imul(seed + 7, 2654435761 + k * 88) >>> 8) % l.length]
+  return pick('San |Santa |Port |New |Old |Villa |Fort |Lake ||||||||||||'.split('|'), 1) + pick('Al|Bel|Cor|Dun|El|Fal|Gran|Har|Ib|Jun|Kor|Lor|Mar|Nor|Or|Pal|Quin|Ros|Sol|Tor|Ul|Ver|Wes|Yor|Zar'.split('|'), 2) + pick('a|e|i|o|en|an|er|in|or|ar'.split('|'), 3) + pick('ville|ton|burg|dale|mar|polis|ria|nia|do|bay|field|stad|ra|sa|lin|ca'.split('|'), 4)
+}
+const openCountry = () => {
+  // the shape of the land: the thousand places where three waves lie highest
+  const spots = [], key = Math.random() * 9
+  for (let i = 0; i < COLS * ROWS; i++) {
+    const x = i % COLS, y = i / COLS | 0, u = x / COLS * 2 - 1 + 1 / COLS, v = y / ROWS * 2 - 1 + 1 / ROWS
+    spots.push([1.2 - u * u - v * v + .35 * Math.sin(u * 4 + key) * Math.cos(v * 5 - key) + .2 * Math.sin(u * 9 - v * 7 + key * 2), x, y])
+  }
+  spots.sort((a, b) => b[0] - a[0])
+  const cities = spots.slice(0, CITIES).map(([, x, y], id) => { const seed = (Math.random() * 2 ** 31) | 0; return { id, x: x * GX + 2, y: y * GY + 2, seed, name: nameOf(seed), people: 0 } })
+  const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2)), code = URL.createObjectURL(new Blob([`(${laborer})()`], { type: 'text/javascript' }))
+  const face = sheet(COLS * 62, ROWS * 52), g = face.getContext('2d')
+  g.fillStyle = '#6666e6'; g.fillRect(0, 0, face.width, face.height); g.fillStyle = '#cc7f66'
+  for (const c of cities) g.fillRect(c.x / 2 - 3, c.y / 2 - 3, 66, 56)
+  realm = { cities, face, g, x: 0, y: 0, own: null, until: 0, owed: 0, open: n, near: new Map(), seen: '', workers: [] }
+  for (let i = 0; i < n; i++) {
+    const w = new Worker(code)
+    w.ready = false
+    w.onmessage = ({ data: d }) => {
+      if (!realm) return
+      if (d.taken !== undefined) return realm.taken(d)
+      w.ready = true; w.ms = d.ms
+      d.ids.forEach((id, k) => { const c = cities[id]; if (c !== realm.own) g.putImageData(new ImageData(new Uint8ClampedArray(d.small.buffer, k * 12000, 12000), 60, 50), c.x / 2, c.y / 2) })
+      for (let k = 0; k < d.people.length; k += 2) cities[d.people[k]].people = d.people[k + 1]
+      for (const m of d.maps) { const o = realm.near.get(m.id) || { shown: null }; realm.near.set(m.id, Object.assign(o, m, { fresh: true })) }
+    }
+    w.postMessage({ module: MODULE, AT, SIZE, average, cities: cities.filter((c) => c.id % n === i).map((c) => [c.id, c.seed]) })
+    realm.workers.push(w)
+  }
+}
+const closeCountry = () => { realm?.workers.forEach((w) => w.terminate()); realm = null }
+/** Gives the workers more time when all have used up what they had, so that no part of the country runs ahead. */
+const govern = (dt) => {
+  if (speed && $('panel').hidden) realm.owed = Math.min(64, realm.owed + dt * SPEEDS[speed])
+  const [x0, y0] = cellAt(0, 0), [x1, y1] = cellAt(innerWidth, innerHeight)
+  const seen = eye.z < 1 ? [] : realm.cities.filter((c) => c !== realm.own && c.x - realm.x < x1 && c.x - realm.x + W > x0 && c.y - realm.y < y1 && c.y - realm.y + H > y0).map((c) => c.id)
+  const key = seen.join(), look = key !== realm.seen
+  if (!realm.workers.every((w) => w.ready) || (realm.owed < 1 && !look)) return
+  if (look) { realm.seen = key; for (const id of realm.near.keys()) if (!seen.includes(id)) realm.near.delete(id) }
+  const n = Math.floor(realm.owed)
+  realm.owed -= n; realm.until += n
+  for (const w of realm.workers) { w.ready = false; w.postMessage({ until: realm.until, seen }) }
+}
+const pictures = [] // full paintings of the few cities that are near
+const drawCountry = (k) => {
+  pen.imageSmoothingEnabled = true; pen.drawImage(realm.face, -realm.x * 16, -realm.y * 16, COLS * GX * 16, ROWS * GY * 16)
+  if (eye.z < 1) {
+    const size = 13 / eye.z * 16
+    pen.font = `700 ${size}px system-ui`; pen.textAlign = 'center'; pen.lineJoin = 'round'; pen.lineWidth = size / 4; pen.strokeStyle = '#12141dcc'; pen.fillStyle = '#fff'
+    const done = []
+    for (const c of realm.best || []) {
+      const x = (c.x - realm.x + 60) * 16, y = (c.y - realm.y + 50) * 16
+      if (done.length > 13 || done.some(([a, b]) => Math.abs(a - x) < size * 7 && Math.abs(b - y) < size * 2)) continue
+      done.push([x, y]); pen.fillRect(x - size / 4, y - size / 4, size / 2, size / 2); pen.strokeText(c.name, x, y - size * .5); pen.fillText(c.name, x, y - size * .5)
+    }
+    return
+  }
+  for (const [id, c] of realm.near) {
+    const o = realm.cities[id], x = (o.x - realm.x) * 16, y = (o.y - realm.y) * 16
+    if (eye.z < 5) {
+      if (c.fresh || !c.mid) {
+        c.mid ||= sheet(W, H)
+        const h = c.mid.getContext('2d'), im = h.createImageData(W, H), px = new Uint32Array(im.data.buffer)
+        for (let i = 0; i < 12000; i++) px[i % H * W + (i / H | 0)] = average[c.map[i] & 1023]
+        h.putImageData(im, 0, 0); c.fresh = false
+      }
+      pen.imageSmoothingEnabled = eye.z < 2; pen.drawImage(c.mid, x, y, W * 16, H * 16)
+      continue
+    }
+    if (!c.big) {
+      c.big = pictures.find((p) => !realm.near.has(p.id) || realm.near.get(p.id).big !== p) || (pictures.push({ paper: sheet(W * 16, H * 16), shown: new Int16Array(12000) }), pictures.at(-1))
+      c.big.id = id; c.big.shown.fill(-1); c.fresh = true
+    }
+    if (c.fresh) {
+      const h = c.big.paper.getContext('2d')
+      for (let i = 0; i < 12000; i++) { const t = look(c.map[i], false); if (t !== c.big.shown[i]) { c.big.shown[i] = t; put(h, t, i / H | 0, i % H) } }
+      c.fresh = false
+    }
+    pen.imageSmoothingEnabled = k < 1; pen.drawImage(c.big.paper, x, y)
+    for (let i = 0; i < c.sprites.length; i += 4) {
+      const [kind, frame, sx, sy] = c.sprites.slice(i, i + 4), big = KINDS[kind][0], [ox, oy] = OFFSET[kind]
+      pen.drawImage(figures, (Math.min(frame, KINDS[kind][1]) - 1) * 48, (kind - 1) * 48, big, big, x + sx + ox, y + sy + oy, big, big)
+    }
+  }
+}
+const under = (px, py) => { const [x, y] = cellAt(px, py); return realm.cities.find((c) => x + realm.x >= c.x && x + realm.x < c.x + W && y + realm.y >= c.y && y + realm.y < c.y + H) }
+const flyTo = (c, z) => { lookAt(c.x - realm.x + 60, c.y - realm.y + 50, z) }
+/** Another city becomes (0, 0): the view moves with it, so nothing jumps. */
+const center = (c) => { const dx = c.x - realm.x, dy = c.y - realm.y; realm.x = c.x; realm.y = c.y; eye.x -= dx; eye.tx -= dx; eye.y -= dy; eye.ty -= dy }
+const giveBack = () => {
+  const c = realm.own
+  if (!c) return
+  const state = new Uint8Array(SIZE + 256); state.set(view(Uint8Array, C, SIZE)); state.set(c.notes, SIZE)
+  realm.workers[c.id % realm.workers.length].postMessage({ give: c.id, state, at: realm.until - realm.until % 64 }); realm.own = null; realm.seen = '-'
+}
+const takeOver = (id) => {
+  const c = realm.cities[id]
+  giveBack()
+  realm.taken = (d) => {
+    view(Uint8Array, C, SIZE).set(d.state.subarray(0, SIZE)); c.notes = d.state.slice(SIZE); flag('mine', 1); center(c); realm.own = c; realm.near.delete(id); shown.fill(-1)
+    seen = get('event_count') >>> 0; cityName = c.name; changed = true; before.clear(); $('news').textContent = ''; lookAt(60, 50, Math.max(eye.tz, 14)); mode()
+  }
+  realm.workers[id % realm.workers.length].postMessage({ take: id })
+}
+const mode = () => { const far = !!realm && !realm.own; document.body.classList.toggle('far', far); if (far) choose(TOOLS[0]) }
 
 // Tools: number in the engine, name, first tile, tiles to a side
 
@@ -339,15 +504,17 @@ const setSpeed = (s) => {
 }
 const before = new Map()
 const advance = (dt) => {
+  if (realm) govern(dt)
+  if (realm && !realm.own) return
   if (!speed || (started && !$('panel').hidden)) return
   owed = Math.min(owed + dt * SPEEDS[speed], SPEEDS[speed] * .1)
   const each = Math.max(1, Math.round(SPEEDS[speed] / 16)), t0 = performance.now()
   let n = Math.floor(owed)
   owed -= n
   if (!n) return
-  while (n > 1 && performance.now() - t0 < 9) { const k = Math.min(n - 1, 16); E.city_run(C, k, speed > 3 ? 16 : each > 16 ? 16 : each); n -= k; counted += k }
+  while (n > 1 && performance.now() - t0 < 9) { const k = Math.min(n - 1, 16); E.city_run(C, k, Math.min(16, each)); n -= k; counted += k }
   before.clear(); for (const s of sprites()) before.set(s.id, s)
-  E.city_run(C, 1, counted++ % each ? 2 : 1)
+  E.city_run(C, 1, Math.min(16, each)); counted++
   changed = true; readEvents()
 }
 const sprites = function* () {
@@ -364,12 +531,14 @@ const draw = (now) => {
   const w = Math.round(innerWidth * ratio), h = Math.round(innerHeight * ratio)
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
   const blink = now % 1200 < 600
-  if (changed || blink !== draw.blink) { paintTown(blink); draw.blink = blink; if (changed) paintVeil(); changed = false }
+  if ((!realm || realm.own) && (changed || blink !== draw.blink)) { paintTown(blink); draw.blink = blink; if (changed) paintVeil(); changed = false }
   const k = eye.z * ratio / 16
-  pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = started ? '#0d0f17' : '#6666e6'; pen.fillRect(0, 0, w, h)
+  pen.setTransform(1, 0, 0, 1, 0, 0); pen.fillStyle = started && !realm ? '#0d0f17' : '#6666e6'; pen.fillRect(0, 0, w, h)
   pen.imageSmoothingEnabled = k < 1; pen.imageSmoothingQuality = 'low'
   pen.setTransform(k, 0, 0, k, Math.round(w / 2 - (eye.x + shake * (Math.random() - .5)) * 16 * k), Math.round(h / 2 - (eye.y + shake * (Math.random() - .5)) * 16 * k))
-  pen.drawImage(town, 0, 0)
+  if (realm) drawCountry(k)
+  if (realm && !realm.own) return
+  pen.imageSmoothingEnabled = k < 1; pen.drawImage(town, 0, 0)
   if (layer) {
     pen.fillStyle = '#0d0f1799'; pen.fillRect(0, 0, W * 16, H * 16)
     const block = LAYERS[layer][2]
@@ -408,6 +577,7 @@ const small = (c, target) => {
   return g
 }
 const miniMap = () => {
+  if (realm && !realm.own) return
   const g = small(C, $('mini')), w = innerWidth / eye.z, h = innerHeight / eye.z
   g.strokeStyle = '#fff'; g.lineWidth = 1
   g.strokeRect(Math.round(eye.x - w / 2) + .5, Math.round(eye.y - h / 2) + .5, Math.round(w) - 1, Math.round(h) - 1)
@@ -418,8 +588,24 @@ const miniMap = () => {
   $('mini').onpointermove = go
 }
 let cityName = 'BloodCity'
-const text = (id, s) => { if ($(id).textContent !== s) $(id).textContent = s }
 const status = () => {
+  if (realm) {
+    const c = realm.own
+    if (c) { c.people = get('city_pop_last'); const g = realm.g, m = map(), im = g.createImageData(60, 50), px = new Uint32Array(im.data.buffer); for (let i = 0; i < 3000; i++) px[i] = average[m[(i % 60) * 200 + (i / 60 | 0) * 2] & 1023]; g.putImageData(im, c.x / 2, c.y / 2) }
+    const best = [...realm.cities].sort((a, b) => b.people - a.people), year = 1900 + realm.until / 768 | 0, all = best.reduce((n, c) => n + c.people, 0)
+    realm.best = best.slice(0, 60)
+    if (!c) {
+      const mid = under(innerWidth / 2, innerHeight / 2)
+      text('name', L('The country', 'El país')); text('date', String(year)); text('funds', number(CITIES)); text('lFunds', L('Cities', 'Ciudades')); text('pop', number(all))
+      realm.here = eye.z > .9 ? mid : null
+      $('here').hidden = !realm.here
+      if (realm.here) { text('hereName', realm.here.name); text('herePeople', number(realm.here.people)) }
+    }
+    const list = $('ranks'); if (!list.children.length) for (let i = 0; i < 8; i++) { const b = document.createElement('button'); b.onclick = () => flyTo(realm.cities[b.city], 14); list.append(b) }
+    best.slice(0, 8).forEach((o, i) => { const b = list.children[i]; b.city = o.id; const s = `${i + 1}. ${o.name}  ${number(o.people)}`; if (b.textContent !== s) b.textContent = s })
+    if (!c) return
+  }
+  text('lFunds', L('Funds', 'Fondos'))
   text('name', cityName); text('date', `${MONTHS[get('city_month')]} ${get('city_year')}`); text('funds', money(get('funds'))); $('funds').classList.toggle('neg', get('funds') < 0)
   text('pop', number(get('city_pop_last') || (get('phase') ? 0 : 20 * (get('res_pop') + 8 * (get('com_pop') + get('ind_pop'))))))
   const g = $('rci').firstChild.getContext('2d')
@@ -457,8 +643,8 @@ const poster = () => {
   lookAt(60, 47, Math.min(innerWidth / 80, innerHeight / 72)); Object.assign(eye, { x: eye.tx, y: eye.ty, z: eye.tz }); changed = true
 }
 const title = () => { panel(`<h1>BloodCity</h1><p class="lead">${L('The city game of 1989, whole, in one small page.', 'El juego de ciudades de 1989, entero, en una página pequeña.')}</p>
-  <div class="row">${localStorage.bloodcity ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodcity ? '' : 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}</div>
-  ${started ? `<div class="row">${button('budget', L('Budget', 'Presupuesto'))}${button('people', L('Opinion', 'Opinión'))}${button('graphs', L('Graphs', 'Gráficas'))}${button('disasters', L('Disasters', 'Desastres'))}</div>
+  <div class="row">${localStorage.bloodcity ? button('resume', L('Continue', 'Continuar'), '', 'go') : ''}${button('fresh', L('New city', 'Ciudad nueva'), '', localStorage.bloodcity ? '' : 'go')}${button('country', L('A country of 1,000 cities', 'Un país de 1.000 ciudades'), '', 'go')}${button('scenarios', L('Scenarios', 'Escenarios'))}${button('open', L('Open a file', 'Abrir archivo'))}</div>
+  ${started && !(realm && !realm.own) ? `<div class="row">${realm ? button('leave', L('Give the city back', 'Devolver la ciudad')) : ''}${button('budget', L('Budget', 'Presupuesto'))}${button('people', L('Opinion', 'Opinión'))}${button('graphs', L('Graphs', 'Gráficas'))}${button('disasters', L('Disasters', 'Desastres'))}</div>
   <div class="row">${button('save', L('Save a file', 'Guardar archivo'))}${button('link', L('Copy a link to this city', 'Copiar enlace a esta ciudad'))}${button('quiet', quiet ? L('Sound: off', 'Sonido: no') : L('Sound: on', 'Sonido: sí'))}${button('close', L('Back to the city', 'Volver a la ciudad'))}</div>` : ''}
   <p>${L('Written in Blood by an AI from the source of Micropolis, the free version of the original. GPL-3.0-or-later. No connection with Electronic Arts.', 'Escrito en Blood por una IA a partir del código de Micropolis, la versión libre del original. GPL-3.0-or-later. Sin relación con Electronic Arts.')}</p>`); $('panel').className = started ? '' : 'intro' }
 const fresh = () => {
@@ -471,7 +657,7 @@ const fresh = () => {
 }
 const land = () => { zero(GHOST); E.city_generate(GHOST, seed, level); small(GHOST, $('land')) }
 const begin = (name) => {
-  cityName = name; started = true; $('news').textContent = ''; for (const k in said) delete said[k]; seen = get('event_count') >>> 0; changed = true; before.clear(); owed = 0; lookAt(60, 50, Math.max(least() * 1.15, 14)); close(); setSpeed(1); hello = true
+  closeCountry(); mode(); cityName = name; started = true; $('news').textContent = ''; for (const k in said) delete said[k]; seen = get('event_count') >>> 0; changed = true; before.clear(); owed = 0; lookAt(60, 50, Math.max(least() * 1.15, 14)); close(); setSpeed(1); hello = true
 }
 let hello = false
 const budget = () => {
@@ -532,12 +718,14 @@ const load = (file, name, scenario = 0) => {
   if (file.length < FILE) return say(L('This is no city file.', 'Este archivo no es una ciudad.'))
   view(Uint8Array, BUFFER, FILE).set(file.subarray(0, FILE)); zero(C); E.city_load(C, scenario, BUFFER, FILE); begin(name)
 }
-const keep = async () => { if (started) try { localStorage.bloodcity = JSON.stringify([SIZE, cityName, await pack(view(Uint8Array, C, SIZE).slice())]) } catch { /* no room */ } }
+const keep = async () => { if (started && !realm) try { localStorage.bloodcity = JSON.stringify([SIZE, cityName, await pack(view(Uint8Array, C, SIZE).slice())]) } catch { /* no room */ } }
 const picker = document.createElement('input')
 picker.type = 'file'; picker.accept = '.cty'
 picker.onchange = async () => { const f = picker.files[0]; if (f) load(new Uint8Array(await f.arrayBuffer()), f.name.replace(/\.\w+$/, '')); picker.value = '' }
 
 const ACTIONS = {
+  country: () => { closeCountry(); openCountry(); started = true; close(); eye.x = eye.tx = COLS * GX / 2; eye.y = eye.ty = ROWS * GY / 2; eye.z = eye.tz = least(); setSpeed(3); mode() },
+  leave: () => { giveBack(); mode(); lookAt(eye.tx, eye.ty, 1.6) },
   title, fresh, budget, people, graphs, close, go: () => { close(); setSpeed(lastSpeed) },
   level: (i, b) => { level = +i; for (const o of $('levels').children) o.classList.toggle('on', o === b); land() }, other: () => { seed = (Math.random() * 1e6) | 0; land() },
   found: () => { const name = $('called').value.trim() || 'BloodCity'; zero(C); E.city_generate(C, seed, level); begin(name); news(45) },
@@ -570,6 +758,8 @@ for (const t of TOOLS) {
   s.setAttribute('aria-label', L('Layer', 'Capa')); LAYERS.forEach(([n], i) => s.add(new Option(n, i))); s.onchange = () => { layer = +s.value; changed = true; s.blur() }
   $('layers').append(s)
 }
+$('hereGo').textContent = L('Govern this city', 'Gobernar esta ciudad'); $('hereGo').onclick = () => realm?.here && takeOver(realm.here.id)
+$('hereIn').textContent = L('Come closer', 'Acercarse'); $('hereIn').onclick = () => realm?.here && flyTo(realm.here, 14)
 $('menu').textContent = 'BLOODCITY'; $('menu').onclick = title; $('rci').onclick = budget; $('rci').title = L('What the city wants: homes, shops, industry', 'Lo que pide la ciudad: viviendas, comercios, industria')
 text('lDate', L('Date', 'Fecha')); text('lFunds', L('Funds', 'Fondos')); text('lPop', L('Population', 'Población'))
 const fit = () => { ratio = Math.min(devicePixelRatio || 1, 2); limit(); if (!started) lookAt(60, 47, Math.min(innerWidth / 80, innerHeight / 72)) }
@@ -595,4 +785,4 @@ const shared = location.hash.slice(1).match(/^(.*?)=(.+)$/)
 if (shared) unpack(shared[2]).then((f) => { load(f, decodeURIComponent(shared[1])); history.replaceState(0, '', location.pathname) }).catch(title)
 else title()
 requestAnimationFrame(loop)
-window.city = { get, set, flag, view, E, C, eye, AT, map, setSpeed, load, saved, sprites, TOOLS, cellAt } // for the console and the checks
+window.city = { realm: () => realm, takeOver, flyTo, get, set, flag, view, E, C, eye, AT, map, setSpeed, load, saved, sprites, TOOLS, cellAt } // for the console and the checks

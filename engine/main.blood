@@ -101,6 +101,29 @@ fn whole(c: City, mut out: std.bytes.Bytes, text: bool, news: u64) -> u64 {
     if news == 0 { h } else { part(h, mut out, text, "news", news) }
 }
 
+/// MAYOR=1: land SEED under the planner, as in the country of the page. Every fifth year gives a line.
+fn govern(mut c: City, seed: i32, steps: i64, mut out: std.bytes.Bytes) {
+    let o = Orders { count: 0, list: [Order { what: 0, a: 0, b: 0, c: 0, d: 0, e: 0 }; 64] }
+    let notes: [i32; 64] = [0; 64]
+    c = City.zero()
+    c.start(seed.to_u32())
+    c.set_level(0)
+    c.generate(seed)
+    c.funds = 200000
+    for t in 0i64..steps {
+        if t % 64 == 0 {
+            o.count = 0
+            planner(c, mut o, mut notes)
+            c.obey(o)
+        }
+        c.tick()
+        if c.phase % 4 == 0 { c.animate() }
+        if t % 3840 == 3839 {
+            out.push_str("${c.city_year}: people ${c.city_pop_last}, funds ${c.funds}, zones ${c.res_zone_pop} ${c.com_zone_pop} ${c.ind_zone_pop}, dark ${c.unpowered_zones}, plants ${c.coal_pop}, score ${c.city_score}, lots ${notes[5]}\n")
+        }
+    }
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let a = std.os.args()
     if a.len() < 4 { return 2 }
@@ -135,6 +158,17 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
         out.push_str("-1 ")
         push_hex(mut out, h)
         out.push_str("\n")
+    }
+    if std.sys.Env.var("MAYOR") is .Some(_) {
+        out.clear()
+        govern(mut c, number(a[1]).to_i32(), steps, mut out)
+        if std.sys.Env.var("SAVE") is .Some(path) {
+            let file = Vec.filled<u8>(FILE_SIZE, 0)
+            c.save(mut file)
+            std.sys.Fs.write(path, file)?
+        }
+        std.sys.Stdio.write_out(out.view_of())?
+        return 0
     }
     for t in 0i64..steps {
         if dump != -2 && t > dump { break }

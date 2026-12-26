@@ -38,10 +38,13 @@ table { width:100%; border-collapse:collapse } td { padding:7px 0; border-bottom
 input[type=range] { width:100%; accent-color:var(--clay); min-height:28px } input[type=text] { background:var(--ink2); border:1px solid var(--line); border-radius:4px; min-height:42px; padding:0 10px; width:100% }
 .lead { font-size:17px; color:var(--text)!important }
 #land { width:100%; max-width:480px; height:auto; aspect-ratio:6/5; margin-bottom:10px }
+.far :is(#tools,#side,#rci,#hint) { display:none } #ranks { display:none; position:fixed; left:10px; top:62px; background:var(--ink); border:1px solid var(--line); border-radius:4px; padding:4px }
+.far #ranks { display:block } #ranks button { display:block; width:100%; text-align:left; background:none; border:0; padding:5px 8px; cursor:pointer; font-variant-numeric:tabular-nums } #ranks button:hover { color:var(--sun) }
+#here { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); display:flex; gap:10px; align-items:center; background:var(--ink); border:1px solid var(--line); border-radius:4px; padding:10px 14px; white-space:nowrap } body:not(.far) #here { display:none } #here b { font-size:17px }
 @media (max-width:760px) {
   #bar { gap:10px; padding:4px 6px; min-height:48px } #name, #lDate, #lFunds, #lPop { display:none } .n b { font-size:13px } #menu { padding:0 8px; font-size:12px } #speeds { position:fixed; left:6px; bottom:calc(70px + env(safe-area-inset-bottom)) } #speeds .b { min-width:44px; min-height:44px; padding:0 4px; background:var(--ink) } #speeds .b.on { background:var(--sun) }
   #tools { top:auto; bottom:env(safe-area-inset-bottom); left:0; right:0; width:auto; display:flex; padding:6px; background:var(--ink); border-top:1px solid var(--line); max-height:none } #tools button { flex:0 0 50px; height:50px }
   #side { top:calc(56px + env(safe-area-inset-top)); bottom:auto; right:6px; width:132px; padding:5px } #mini { width:120px; height:100px } #layers { margin-bottom:5px } #layers select { font-size:12px } #layers button { display:none }
-  #hint { left:6px; top:calc(56px + env(safe-area-inset-top)); font-size:13px } #news { bottom:calc(122px + env(safe-area-inset-bottom)); width:calc(100% - 16px) } .box { padding:14px } .box h1 { font-size:36px }
+  #hint { left:6px; top:calc(56px + env(safe-area-inset-top)); font-size:13px } #news { bottom:calc(122px + env(safe-area-inset-bottom)); width:calc(100% - 16px) } .box { padding:14px } #ranks { font-size:12px; left:6px; top:calc(56px + env(safe-area-inset-top)) } #here { bottom:calc(74px + env(safe-area-inset-bottom)); flex-wrap:wrap; justify-content:center; width:calc(100% - 16px) } .far #speeds { bottom:calc(10px + env(safe-area-inset-bottom)) } .box h1 { font-size:36px }
 }
 @media (prefers-reduced-motion:reduce) { .msg { animation:none } }
