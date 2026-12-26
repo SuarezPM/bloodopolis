@@ -136,5 +136,10 @@ int main(int c, char **v) {
     if (dump == -2) fprintf(out, "%d %016llx\n", t, (unsigned long long)h);
   }
   fflush(out);
+  if (getenv("SAVE")) {                                           // SAVE=1: at the end the file that the original would write, as it is
+    m.saveFile("/tmp/saved");
+    FILE *f = fopen("/tmp/saved", "rb");
+    for (int x; (x = fgetc(f)) != EOF;) fputc(x, out);
+  }
   return 0;
 }

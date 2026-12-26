@@ -206,6 +206,11 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } fails { std
             out.clear()
         }
     }
+    if std.sys.Env.var("SAVE") is .Some(path) {
+        let file = Vec.filled<u8>(FILE_SIZE, 0)
+        c.save(mut file)
+        std.sys.Fs.write(path, file)?
+    }
     std.sys.Stdio.write_out(out.view_of())?
     0
 }
