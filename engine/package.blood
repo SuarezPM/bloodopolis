@@ -2,5 +2,6 @@ Package {
     name: "bloodopolis"
     version: "0.1.0"
     entry: "bloodopolis.main"
+    toolchain: "0.0.23"
     ffi: Ffi { symbols: ["city_*"] }
 }
